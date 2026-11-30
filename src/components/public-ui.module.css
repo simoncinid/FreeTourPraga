@@ -1390,6 +1390,15 @@ summary.contactRow {
   padding: 0;
   list-style: none;
 }
+.reservationSummaryTours > li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.reservationSummaryTours > li.reservationSummaryTourFree {
+  display: grid;
+  gap: 4px;
+}
 .reservationSummaryTours li span {
   min-width: 0;
   line-height: 1.35;
@@ -1397,6 +1406,44 @@ summary.contactRow {
 .reservationSummaryTours li strong {
   flex-shrink: 0;
   text-align: right;
+}
+.reservationSummaryContribution {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted, #667b8c);
+  line-height: 1.35;
+}
+.partnerCodeField {
+  position: relative;
+  display: block;
+}
+.partnerCodeField .text-input,
+.partnerCodeField :global(.text-input) {
+  width: 100%;
+  padding-right: 2.5rem;
+}
+.partnerCodeClear {
+  position: absolute;
+  top: 50%;
+  right: 0.45rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.85rem;
+  height: 1.85rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: #667b8c;
+  cursor: pointer;
+  transform: translateY(-50%);
+}
+.partnerCodeClear:hover {
+  background: #eef2f6;
+  color: #14324b;
 }
 .reservationFormSubmit {
   display: none;
@@ -1990,4 +2037,17 @@ summary.contactRow {
 
 .paymentDialogClose:hover {
   background: #e5e7eb;
+}
+
+.tourCardDescription { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: .4rem; }
+.tourCardDescription :global(.rich-content) { font: inherit; color: inherit; }
+.tourCardDescription :global(.rich-content > :first-child) { margin-top: 0; }
+.tourCardDescription :global(.rich-content > :last-child) { margin-bottom: 0; }
+.tourCardDescriptionToggle { display: grid; place-items: center; width: 1.8rem; height: 1.8rem; border: 1px solid var(--hairline-soft); border-radius: 50%; color: var(--ink); }
+.tourCardDescriptionToggle:hover, .tourCardDescriptionToggle:focus-visible { background: #e8f0f3; }
+.tourCardIntensityDots {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-inline-start: 0.25rem;
 }

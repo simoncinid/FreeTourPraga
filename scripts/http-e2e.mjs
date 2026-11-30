@@ -153,9 +153,9 @@ const awaitingPayment = await call(
 );
 assert.equal(
   awaitingPayment.jobs.filter((job) =>
-    receipt.order.pnrs.includes(job.bookingPnr),
+    receipt.order.pnrs.includes(job.bookingPnr) && job.key.includes(":Ricevuta:"),
   ).length,
-  0,
+  2,
 );
 const other = receipt.bookings[1];
 await call(
@@ -173,7 +173,7 @@ const updated = (
   await call("/api/platform/admin/state", undefined, "GET")
 ).bookings.find((b) => b.pnr === other.pnr);
 assert.equal(updated.totalGuests, 2);
-assert.equal(updated.totalCents, 7020);
+assert.equal(updated.totalCents, 7410);
 
 await call(
   "/api/platform/admin/booking",
@@ -183,11 +183,11 @@ await call(
 const settled = await call("/api/platform/admin/state", undefined, "GET");
 for (const booked of receipt.bookings) {
   const confirmations = settled.jobs.filter(
-    (job) => job.bookingPnr === booked.pnr && job.to === input.email,
+    (job) => job.bookingPnr === booked.pnr && job.to === input.email && job.key.includes(":Confermata:"),
   );
   assert.equal(confirmations.length, 1);
   assert.ok(confirmations[0].text.includes(booked.meetingPoint));
-  assert.match(confirmations[0].html, /via WhatsApp/);
+  assert.match(confirmations[0].html, /Gestisci modifica o cancellazione/);
 }
 cookie = "";
 receipt = await call("/api/platform/confirmation", { proof: token });
@@ -195,7 +195,7 @@ assert.equal(receipt.payment, null);
 assert.ok(
   receipt.bookings.every(
     ({ status, paymentStatus }) =>
-      status === "confirmed" && paymentStatus === "paid",
+      status === "confirmed" && paymentStatus === "paid_link",
   ),
 );
 
@@ -492,8 +492,16 @@ await call(
 const refunded = (
   await call("/api/platform/admin/state", undefined, "GET")
 ).bookings.find((b) => b.pnr === other.pnr);
-assert.equal(refunded.paymentStatus, "refunded");
-const archiveTour = tours[1];
+assert.equal(refunded.paymentStatus, "paid_link");
+assert.equal(refunded.refundStatus, "succeeded");
+const archiveId = "qa-archive-tour";
+const archiveTour = await call("/api/platform/admin/tour", {
+  ...state.tours[1], id: archiveId, slug: archiveId, canonicalPath: undefined,
+  slots: [{ ...state.tours[1].slots[0], id: archiveId + "-slot", tourId: archiveId, reserved: 0 }],
+}, "PUT");
+const historical = await call("/api/platform/admin/manual", {
+  ...input, affiliateCode: "", items: [{ tourSlug: archiveTour.slug, slotId: archiveTour.slots[0].id, adults: 1 }], paymentMethod: "cash",
+});
 await call(
   "/api/platform/admin/tour",
   { id: archiveTour.id, published: false },
@@ -515,19 +523,98 @@ await call(
   "DELETE",
 );
 const archivedState = await call("/api/platform/admin/state", undefined, "GET");
+assert.ok(archivedState.bookings.some(({ pnr, tourSlug }) => pnr === historical.pnrs[0] && tourSlug === archiveId));
 assert.ok(
   archivedState.tours.find(({ id }) => id === archiveTour.id).archivedAt,
 );
 assert.equal(
   archivedState.bookings.find(({ pnr }) => pnr === other.pnr).paymentStatus,
-  "refunded",
+  "paid_link",
 );
 
 const csv = await fetch(base + "/api/platform/admin/export", {
   headers: { Cookie: cookie },
 });
 assert.equal(csv.status, 200);
-assert.match(await csv.text(), /QA Cliente/);
+const csvBody = await csv.text();
+assert.match(csvBody, /QA Cliente/);
+assert.match(csvBody, /"Prezzo manuale";"Totale";"Pagato"/);
+assert.doesNotMatch(csvBody, /;"\d+[,.]\d{2}";/);
+// An active staff peer can update category quantities, merchant totals and payments.
+cookie = operatorCookie;
+const manageState = await call("/api/platform/admin/state", undefined, "GET");
+const manageTour = manageState.tours.find(({ id }) => id === tours[0].id);
+const departure = manageTour.slots.find(({ id }) => id === originalSlot);
+const updatedTour = {
+  ...manageTour,
+  bookingCode: "CV",
+  priceCategories: [
+    { id: "adults", label: "Adulti", priceCents: 3000 },
+    { id: "children", label: "Bambini", priceCents: 1200 },
+  ],
+  refundBands: { fullHours: 48, halfHours: 12, zeroHours: 0 },
+  slots: manageTour.slots.map((slot) => slot.id === departure.id ? { ...slot, capacity: 3 } : slot),
+};
+await call("/api/platform/admin/tour", updatedTour, "PUT");
+const mailSettings = structuredClone(manageState.settings);
+mailSettings.emailTemplates.confirmed.from = "conferme@example.com";
+mailSettings.emailTemplates.confirmed.recipients = ["archivio@example.com"];
+mailSettings.emailTemplates.inquiry.from = "richieste@example.com";
+mailSettings.emailTemplates.inquiry.recipients = ["gruppi@example.com", "supporto@example.com"];
+await call("/api/platform/admin/settings", mailSettings, "PUT");
+const manualPayload = {
+  ...input, affiliateCode: "", email: "personale-qa@example.com",
+  items: [{
+    tourSlug: manageTour.slug, slotId: departure.id, adults: 1,
+    participants: [{ categoryId: "adults", quantity: 1 }, { categoryId: "children", quantity: 0 }],
+  }],
+  paymentMethod: "cash",
+};
+const firstManual = await call("/api/platform/admin/manual", manualPayload);
+const secondManual = await call("/api/platform/admin/manual", manualPayload);
+assert.match(firstManual.pnrs[0], /^FTP-CV-\d{7}$/);
+assert.equal(Number(secondManual.pnrs[0].slice(-7)), Number(firstManual.pnrs[0].slice(-7)) + 1);
+const change = (pnr) => fetch(base + "/api/platform/admin/booking", {
+  method: "PATCH",
+  headers: { "Content-Type": "application/json", Origin: base, Cookie: cookie },
+  body: JSON.stringify({ pnr, action: "update", quantities: { children: 1 } }),
+});
+const attempts = await Promise.all([change(firstManual.pnrs[0]), change(secondManual.pnrs[0])]);
+assert.deepEqual(attempts.map(({ status }) => status).sort(), [200, 409]);
+const pnr = attempts[0].ok ? firstManual.pnrs[0] : secondManual.pnrs[0];
+const modify = (rest) => call("/api/platform/admin/booking", { pnr, action: "update", ...rest }, "PATCH");
+const paid = await modify({
+  status: "confirmed", paymentStatus: "partially_paid", paidCents: 1500, manualTotalCents: 3900,
+});
+assert.equal(paid.subtotalCents, 4200);
+assert.equal(paid.totalCents, 3900);
+assert.equal(paid.paidCents, 1500);
+assert.equal(paid.paymentStatus, "partially_paid");
+const restored = await modify({ manualTotalCents: null, quantities: { children: 0 }, notify: true });
+assert.equal(restored.totalCents, 3000);
+assert.equal(restored.paidCents, 1500);
+assert.equal((await modify({ paymentStatus: "paid_office" })).paidCents, 3000);
+await call("/api/platform/inquiry", {
+  name: "Ospite QA", email: "ospite@example.com", phone: "+393331234567",
+  message: "Richiesta per un gruppo QA", type: "privato", privacy: true,
+});
+const delivery = (await call("/api/platform/admin/state", undefined, "GET")).jobs;
+const receiptMail = delivery.find((job) => job.bookingPnr === pnr && job.key.includes(":Ricevuta:") && job.to === manualPayload.email);
+assert.ok(receiptMail);
+const confirmedMail = delivery.find((job) => job.bookingPnr === pnr && job.key.includes(":Confermata:") && job.to === manualPayload.email);
+assert.equal(confirmedMail.from, "conferme@example.com");
+assert.equal(confirmedMail.bcc, "archivio@example.com");
+const changeMail = delivery.find((job) => job.bookingPnr === pnr && job.key.includes(":Aggiornata:"));
+assert.match(changeMail.subject, /^Prenotazione aggiornata/);
+const inquiryMail = delivery.find((job) => job.key.startsWith("inquiry:") && job.replyTo === "ospite@example.com");
+assert.equal(inquiryMail.from, "richieste@example.com");
+assert.equal(inquiryMail.to, "gruppi@example.com,supporto@example.com");
+const imageImport = await call("/api/platform/admin/media", { source: "/images/reviews/pavel-reviewer.jpg" });
+assert.match(imageImport.url, /\.webp$/);
+assert.equal((await fetch(base + imageImport.url)).headers.get("content-type"), "image/webp");
+if (process.env.HTTP_TEST_PRODUCTION !== "1")
+  await rm(`.data/media/${imageImport.url.split("/").pop()}`);
+
 console.log(
   "PASS E2E: anonymous checkout, read-only receipt, no customer account, scoped booking self-service, staff operations, configurable pricing/policy/ages, affiliate/QR, calendar, commissions, CMS globals/home/FAQ/gallery/SEO, image upload, CSV. No external delivery performed.",
 );

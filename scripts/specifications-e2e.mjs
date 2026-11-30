@@ -327,7 +327,7 @@ try {
   await call("admin/booking", { pnr: booking.pnr, action: "settle-order" }, "PATCH");
   after = await call("admin/state");
   const mail = after.jobs.find(
-    (j) => j.bookingPnr === booking.pnr && j.to === booking.email,
+    (j) => j.bookingPnr === booking.pnr && j.to === booking.email && j.key.includes(":Confermata:"),
   );
   assert.match(mail.text, /CZK/);
   assert.doesNotMatch(mail.text, /EUR/);

@@ -17,6 +17,7 @@ import {
 import {
   quote,
   createOrder,
+  notification,
   cancelReservation,
   moveReservation,
 } from "../src/lib/platform/booking";
@@ -106,7 +107,7 @@ test("global closures are based on Prague dates and block public inventory, chec
   );
   assert.equal((await readState()).bookings[0].slotId, tour.slots[0].id);
 });
-test("six free-tour participants stay free, seven cost exactly 12 euros each with no multi-tour discount", () => {
+test("Free Tour groups accept a per-person contribution with no online charge or multi-tour discount", () => {
   const state = fixture();
   const tour = state.tours[0];
   tour.isFreeTour = true;
@@ -119,11 +120,14 @@ test("six free-tour participants stay free, seven cost exactly 12 euros each wit
     adults: 1,
   });
   state.tours[1].slots[0].startsAt = tour.slots[0].startsAt;
+  assert.throws(() => quote(state, seven), /Accetta l’offerta minima/);
+  seven.items[0].acceptedMinimumContributionCents = 1200;
   const q = quote(state, seven)[0];
-  assert.equal(q.totalCents, 8400);
+  assert.equal(q.totalCents, 0);
   assert.equal(q.discountCents, 0);
-  assert.equal(q.unitChildCents, 1200);
-  assert.match(q.bookingNote, /12.00 EUR/);
+  assert.equal(q.unitChildCents, 0);
+  assert.equal(q.minimumContributionCents, 1200);
+  assert.match(q.bookingNote, /12.*€ a persona/);
 });
 test("server enforces configured departure capacity and per-tour booking limit", () => {
   const state = fixture();
@@ -146,13 +150,18 @@ test("per-tour policies are frozen and confirmation uses editable templates then
     "TEST_TEMPLATE {nome} {tour} {pnr} {mappa}";
   await transaction((s) => Object.assign(s, state));
   const order = await createOrder(input(state), randomUUID());
+  await transaction((s) => {
+    const booking = s.bookings.find(({ pnr }) => pnr === order.pnrs[0])!;
+    booking.status = "confirmed";
+    notification(s, booking, "Confermata");
+  });
   let saved = await readState();
   const b = saved.bookings[0];
   assert.equal(b.policy!.cancellationHours, 48);
   assert.equal(b.policy!.lateRefundPercent, 35);
   assert.ok(b.policy!.cancellationClause.trim().length > 0);
   const mail = saved.jobs.find(
-    (j) => j.type === "email" && j.bookingPnr === b.pnr && j.to === b.email,
+    (j) => j.type === "email" && j.bookingPnr === b.pnr && j.to === b.email && j.key.includes(":Confermata:"),
   )!;
   assert.match(mail.text!, /TEST_TEMPLATE/);
   assert.ok(mail.text!.includes(b.name));
@@ -192,4 +201,26 @@ test("admin validates calendar dates, capacity, scheduling and per-tour policies
     }).success,
     false,
   );
+});
+
+test("weekly rules compose daily and weekend departures and only override capacity at shared times", () => {
+  const state = fixture();
+  const tour = state.tours[0];
+  tour.slots = [];
+  const now = Date.parse("2027-03-22T00:00:00Z");
+  tour.weeklySchedules = [
+    { from: "2027-03-22", to: "2027-03-29", weekdays: [1, 2, 3, 4, 5, 6, 0], capacity: 20, times: ["10:00"] },
+    { from: "2027-03-22", to: "2027-03-29", weekdays: [5, 6, 0], capacity: 12, times: ["10:00", "14:30"] },
+  ];
+  generateScheduledSlots(tour, now);
+  assert.equal(tour.slots.length, 11);
+  const monday = tour.slots.find(({ id }) => id.endsWith("2027-03-22:10:00"))!;
+  const sunday = tour.slots.find(({ id }) => id.endsWith("2027-03-28:10:00"))!;
+  assert.equal(monday.capacity, 20);
+  assert.equal(sunday.capacity, 12);
+  assert.equal(sunday.startsAt, "2027-03-28T08:00:00.000Z");
+  sunday.reserved = 13;
+  generateScheduledSlots(tour, now);
+  assert.equal(tour.slots.length, 11);
+  assert.equal(sunday.capacity, 13);
 });

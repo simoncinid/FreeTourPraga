@@ -1,6 +1,6 @@
 "use client";
 import ui from "./public-ui.module.css";
-import { ChevronUp, Compass, Trash2 } from "lucide-react";
+import { ChevronUp, Compass, Trash2, X } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useBrowserStorage, useHydrated } from "@/lib/browser-storage";
@@ -11,7 +11,22 @@ import {
   cartItemTotal,
   type CartItem,
 } from "@/lib/cart";
+import { minimumContributionNote } from "@/lib/tour-rules";
 import { formatMoney } from "@/lib/format";
+import {
+  AFFILIATE_COOKIE,
+  AFFILIATE_STORAGE_KEY,
+} from "@/lib/platform/affiliates-wp";
+
+function clearStoredAffiliate() {
+  try {
+    localStorage.removeItem(AFFILIATE_STORAGE_KEY);
+  } catch {
+    /* ignore */
+  }
+  document.cookie = `${AFFILIATE_COOKIE}=; Max-Age=0; path=/; SameSite=Lax`;
+  window.dispatchEvent(new Event("ftp-storage"));
+}
 export function ReservationFlow({ mode }: { mode: "cart" | "checkout" }) {
   const router = useRouter();
   const storedCart = useBrowserStorage("ftp-cart");
@@ -27,7 +42,7 @@ export function ReservationFlow({ mode }: { mode: "cart" | "checkout" }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [summaryOpen, setSummaryOpen] = useState(false);
-  const affiliateCode = useBrowserStorage("ftp-affiliate") || "";
+  const affiliateCode = useBrowserStorage(AFFILIATE_STORAGE_KEY) || "";
   const [quoteResult, setQuote] = useState<{
     key: string;
     items: {
@@ -35,6 +50,7 @@ export function ReservationFlow({ mode }: { mode: "cart" | "checkout" }) {
       subtotalCents: number;
       discountCents: number;
       totalCents: number;
+      minimumContributionCents?: number;
       cancellationHours: number;
       lateRefundPercent: number;
       cancellationClause: string;
@@ -63,6 +79,7 @@ export function ReservationFlow({ mode }: { mode: "cart" | "checkout" }) {
     children: i.children,
     infants: i.infants || 0,
     participants: i.participants,
+    acceptedMinimumContributionCents: i.acceptedMinimumContributionCents,
   }));
   const quoteKey = JSON.stringify({ items: payloadItems, affiliateCode });
   const quote = quoteResult?.key === quoteKey ? quoteResult.items : null;
@@ -160,6 +177,8 @@ export function ReservationFlow({ mode }: { mode: "cart" | "checkout" }) {
     quote?.reduce((s, i) => s + i.subtotalCents, 0) ??
     items.reduce((s, i) => s + cartItemTotal(i), 0);
   const discount = quote?.reduce((s, i) => s + i.discountCents, 0) || 0;
+  const contributionAt = (item: CartItem, index: number) => quote ? quote[index]?.minimumContributionCents : item.acceptedMinimumContributionCents;
+  const affiliateInvalid = error === "Codice affiliato non valido";
   return (
     <>
       <div className="mb-8">
@@ -212,12 +231,9 @@ export function ReservationFlow({ mode }: { mode: "cart" | "checkout" }) {
                       .join(" · ")
                   : `${i.adults} adulti · ${i.children} bambini · ${i.infants || 0} infanti`}
               </p>
-              <strong>
-                {formatMoney(
-                  quote?.[items.indexOf(i)]?.totalCents ?? cartItemTotal(i),
-                  i.currency,
-                )}
-              </strong>
+              {contributionAt(i, items.indexOf(i))
+                ? !quote && <p>{minimumContributionNote(i.acceptedMinimumContributionCents!)}</p>
+                : <strong>{formatMoney(quote?.[items.indexOf(i)]?.totalCents ?? cartItemTotal(i), i.currency)}</strong>}
               {quote?.[items.indexOf(i)] && (
                 <div className="mt-3 grid gap-2 text-sm">
                   <p>{quote[items.indexOf(i)].bookingNote}</p>
@@ -315,7 +331,7 @@ export function ReservationFlow({ mode }: { mode: "cart" | "checkout" }) {
             <span className={ui.reservationSummaryBar}>
               <span>
                 <strong>
-                  Totale {formatMoney(subtotal - discount, currency)}
+                  {subtotal > 0 ? `Totale ${formatMoney(subtotal - discount, currency)}` : "Riepilogo prenotazione"}
                 </strong>
               </span>
               <ChevronUp
@@ -333,38 +349,71 @@ export function ReservationFlow({ mode }: { mode: "cart" | "checkout" }) {
           >
             <h2 className="display-md">Il tuo riepilogo</h2>
             <ul className={ui.reservationSummaryTours}>
-              {items.map((item, index) => (
-                <li key={item.id} className="flex justify-between gap-3">
-                  <span>{item.tourTitle}</span>
-                  <strong>
-                    {formatMoney(
-                      quote?.[index]?.totalCents ?? cartItemTotal(item),
-                      item.currency,
+              {items.map((item, index) => {
+                const contribution = contributionAt(item, index);
+                return (
+                  <li
+                    key={item.id}
+                    className={contribution ? ui.reservationSummaryTourFree : undefined}
+                  >
+                    <span>{item.tourTitle}</span>
+                    {contribution ? (
+                      <span className={ui.reservationSummaryContribution}>
+                        Offerta minima {formatMoney(contribution)} a persona alla guida
+                      </span>
+                    ) : (
+                      <strong>
+                        {formatMoney(
+                          quote?.[index]?.totalCents ?? cartItemTotal(item),
+                          item.currency,
+                        )}
+                      </strong>
                     )}
-                  </strong>
-                </li>
-              ))}
+                  </li>
+                );
+              })}
             </ul>
             {rules.multiTourPercent > 0 && subtotal > 0 && (
               <p className="text-sm">
-                Con almeno {rules.minimumTours} tour a pagamento diversi, sconto
-                automatico del {rules.multiTourPercent}%.
+                Sconto del {rules.multiTourPercent}% per chi partecipa ad almeno {rules.minimumTours} tour a pagamento diversi.
               </p>
             )}
-            <label className="text-sm">
-              Codice partner
-              <input
-                className="text-input"
-                value={affiliateCode}
-                maxLength={40}
-                readOnly
-                placeholder="Nessun codice partner"
-              />
-            </label>
             {affiliateCode ? (
-              <p className="text-xs text-muted">
-                Partner associato alla prenotazione.
-              </p>
+              <>
+                <label className="text-sm">
+                  Codice partner
+                  <span className={ui.partnerCodeField}>
+                    <input
+                      className="text-input"
+                      value={affiliateCode}
+                      maxLength={40}
+                      readOnly
+                      aria-invalid={affiliateInvalid || undefined}
+                    />
+                    <button
+                      type="button"
+                      className={ui.partnerCodeClear}
+                      aria-label="Rimuovi codice partner"
+                      title="Rimuovi codice partner"
+                      onClick={() => {
+                        clearStoredAffiliate();
+                        if (affiliateInvalid) setError("");
+                      }}
+                    >
+                      <X size={16} aria-hidden />
+                    </button>
+                  </span>
+                </label>
+                {affiliateInvalid ? (
+                  <p className="text-xs text-red-700">
+                    Codice non valido: rimuovilo con la X per continuare senza partner.
+                  </p>
+                ) : (
+                  <p className="text-xs text-muted">
+                    Partner associato alla prenotazione.
+                  </p>
+                )}
+              </>
             ) : null}
             {discount > 0 && (
               <p className="flex justify-between text-success">
@@ -372,10 +421,10 @@ export function ReservationFlow({ mode }: { mode: "cart" | "checkout" }) {
                 <strong>−{formatMoney(discount, currency)}</strong>
               </p>
             )}
-            <div className="flex justify-between border-t pt-5 text-xl">
+            {subtotal > 0 && <div className="flex justify-between border-t pt-5 text-xl">
               <strong>Totale</strong>
               <strong>{formatMoney(subtotal - discount, currency)}</strong>
-            </div>
+            </div>}
           </div>
           {error && (
             <p role="alert" className="text-red-700">

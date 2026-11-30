@@ -55,3 +55,12 @@ export function tourFilterLabel(tour: CodedTour & { title: string }) {
   const code = inferredTourCode(tour);
   return code ? `${code} / ${tour.title}` : tour.title;
 }
+
+export function bookingTourCode(tour: CodedTour & { bookingCode?: string }) {
+  if (tour.bookingCode && /^[A-Z]{2}$/.test(tour.bookingCode)) return tour.bookingCode;
+  const operational = inferredTourCode(tour).replace(/[^A-Z]/g, "").slice(0, 2);
+  const [first = "", second = ""] = (tour.title || tour.slug || "")
+    .normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().match(/[A-Z]+/g) ?? [];
+  const initials = second ? first.charAt(0) + second.charAt(0) : first.slice(0, 2);
+  return (operational || initials || "XX").padEnd(2, "X");
+}

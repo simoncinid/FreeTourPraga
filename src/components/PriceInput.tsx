@@ -7,10 +7,12 @@ export function PriceInput({
   onChange,
   required,
   optional,
+  placeholder = "0",
 }: {
   cents?: number;
   onChange: (cents: number | undefined) => void;
   required?: boolean;
+  placeholder?: string;
   optional?: boolean;
 }) {
   const [draft, setDraft] = useState<string | null>(null);
@@ -21,7 +23,7 @@ export function PriceInput({
       type="number"
       min={0}
       step="0.01"
-      placeholder="0"
+      placeholder={placeholder}
       required={required}
       value={draft ?? value}
       onChange={(event) => {

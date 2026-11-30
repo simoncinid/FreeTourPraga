@@ -83,6 +83,7 @@ const env = {
     { email: "operator@freetourpraga.local", role: "operator", passwordHash },
   ]),
   STRIPE_SECRET_KEY: "",
+  RESEND_API_KEY: "",
   SMTP_HOST: "localhost",
   SMTP_PORT: String(smtpPort),
   SMTP_FROM: "FreeTourPraga QA <no-reply@example.com>",

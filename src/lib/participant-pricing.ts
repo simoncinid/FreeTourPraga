@@ -1,6 +1,6 @@
 import { formatMoney } from "./format";
 import type { ParticipantSelection, PriceCategory, Tour } from "./types";
-import { freeTourNote, isFreeTour, tourPrices } from "./tour-rules";
+import { isFreeTour, tourPrices } from "./tour-rules";
 
 /** Compact age for titles: Bambini (6-12), Adulti (20+), Infanti (0-5). */
 export function categoryTitle(
@@ -56,7 +56,7 @@ export function tourHeadlinePrice(tour: Tour) {
     tour.priceCategories?.[0];
   const priceCents = free ? 0 : (category?.priceCents ?? tour.basePriceCents);
   const customLabel = free
-    ? tour.priceLabel || "Offerta libera"
+    ? category?.displayFree ? "Gratis" : tour.priceLabel || "Offerta libera"
     : category
       ? ""
       : tour.priceLabel || "";
@@ -74,6 +74,7 @@ export function estimatedEuroPrice(cents: number | undefined) {
     style: "currency",
     currency: "EUR",
     minimumFractionDigits: 0,
+    maximumFractionDigits: 0,
   }).format(cents / 100)}`;
 }
 
@@ -93,13 +94,7 @@ export function selectedPrices(
     totalGuests > tour.maxGuests
   )
     throw Error("Numero partecipanti non valido");
-  const units = tourPrices(tour, totalGuests);
-  if (
-    isFreeTour(tour) &&
-    tour.freeGroupMode === "contact" &&
-    totalGuests > (tour.freeGroupLimit ?? 6)
-  )
-    throw Error(freeTourNote(tour));
+  const units = tourPrices(tour, totalGuests, participants);
   const snapshot = participants.map((p) => {
     const category = categories.find((c) => c.id === p.categoryId);
     if (!category || !Number.isSafeInteger(p.quantity) || p.quantity < 0)

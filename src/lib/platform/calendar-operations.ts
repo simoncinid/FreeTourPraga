@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { CalendarRule } from "../types";
 import type { CatalogTour, PlatformState } from "./model";
-import { generateScheduledSlots, onBaseSchedule } from "./scheduling";
+import { generateScheduledSlots, weeklySchedules, baseScheduleCapacity } from "./scheduling";
 import { pragueInstant, pragueLocal } from "./time";
 import { HttpError } from "./security";
 import { applyCalendarRule } from "./calendar-rules";
@@ -25,7 +25,7 @@ function shiftDate(iso: string, days: number) {
 }
 
 function knownTimes(tour: CatalogTour) {
-  const times = new Set<string>(tour.schedule?.times ?? []);
+  const times = new Set(weeklySchedules(tour).flatMap((rule) => rule.times));
   for (const slot of tour.slots)
     times.add(pragueLocal(slot.startsAt).slice(11, 16));
   for (const rule of tour.calendarRules ?? [])
@@ -106,7 +106,7 @@ export function calendarOperation(
           id: randomUUID(),
           from: date,
           to: date,
-          weekdays: [0, 1, 2, 3, 4, 5, 6],
+          weekdays: [1, 2, 3, 4, 5, 6, 0],
           times: [],
           action: "close",
           actor,
@@ -134,7 +134,8 @@ export function calendarOperation(
         const date = local.slice(0, 10);
         const time = local.slice(11, 16);
         if (!hits(reset, date, time)) return [slot];
-        if (!onBaseSchedule(tour, date, time)) {
+        const baseCapacity = baseScheduleCapacity(tour, date, time);
+        if (baseCapacity === undefined) {
           if (!slot.id.startsWith("extra:") && !slot.id.startsWith("schedule:")) {
             slot.capacity = Math.max(slot.reserved, slot.calendarBase?.capacity ?? slot.capacity);
             slot.closed = slot.calendarBase?.closed ?? false;
@@ -158,7 +159,7 @@ export function calendarOperation(
           }
           return [];
         }
-        slot.capacity = Math.max(slot.reserved, tour.schedule!.capacity);
+        slot.capacity = Math.max(slot.reserved, baseCapacity);
         slot.closed = false;
         delete slot.removed;
         delete slot.calendarBase;

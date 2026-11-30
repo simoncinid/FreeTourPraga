@@ -1,3 +1,4 @@
+import { fullyPaid } from "./booking-states";
 import type { Tour } from "../types";
 import type { Affiliate, PlatformState, Reservation } from "./model";
 import { isFreeTour } from "../tour-rules";
@@ -38,10 +39,10 @@ export function commissionMatured(
   return (
     !!slot &&
     Date.parse(slot.endsAt) <= now &&
-    ["confirmed", "present"].includes(b.status) &&
+    ["confirmed", "present"].includes(b.status) && b.presence !== "no_show" &&
     (!["bank_transfer", "whatsapp"].includes(b.paymentMethod) ||
       b.totalCents === 0 ||
-      b.paymentStatus === "paid") &&
+      fullyPaid(b)) &&
     b.paymentStatus !== "refunded" &&
     b.paymentStatus !== "failed"
   );

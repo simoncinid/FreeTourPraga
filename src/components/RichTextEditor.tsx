@@ -20,14 +20,16 @@ export function RichTextEditor({
 
   return (
     <div className="rich-text-editor grid gap-2 text-sm">
-      <span id={labelId}>{label}</span>
+      {label ? <span id={labelId}>{label}</span> : null}
       <div
         {...field}
         contentEditable
         suppressContentEditableWarning
         role="textbox"
         aria-multiline
-        aria-labelledby={labelId}
+        {...(label
+          ? { "aria-labelledby": labelId }
+          : { "aria-label": "Note operative" })}
         className={`text-input min-h-28 ${styles.content}`}
         onPaste={(event) => {
           event.preventDefault();

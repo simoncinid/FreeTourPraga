@@ -1,3 +1,13 @@
+export const weekdays = [
+  { day: 1, short: "Lun", label: "Lunedì" },
+  { day: 2, short: "Mar", label: "Martedì" },
+  { day: 3, short: "Mer", label: "Mercoledì" },
+  { day: 4, short: "Gio", label: "Giovedì" },
+  { day: 5, short: "Ven", label: "Venerdì" },
+  { day: 6, short: "Sab", label: "Sabato" },
+  { day: 0, short: "Dom", label: "Domenica" },
+] as const;
+
 // Creating an Intl formatter loads timezone data. Reuse it across all slots.
 const localFormatter = new Intl.DateTimeFormat("sv-SE", {
     timeZone: "Europe/Prague",

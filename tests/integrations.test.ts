@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import {
   createOrder,
+  notification,
   cancelReservation,
   managedBooking,
   moveReservation,
@@ -52,14 +53,21 @@ const input = () =>
     paymentMethod: "cash",
     termsAccepted: true,
   });
-test("cash checkout queues editable confirmation email and ICS", async () => {
+test("cash checkout queues a receipt and staff confirmation queues the confirmation email and ICS", async () => {
   const order = await createOrder(input(), randomUUID());
+  await transaction((state) => {
+    const booking = state.bookings.find((item) => item.orderId === order.id)!;
+    assert.equal(booking.status, "pending");
+    assert.ok(state.jobs.find((job) => job.bookingPnr === booking.pnr && job.key.includes(":Ricevuta:")));
+    booking.status = "confirmed";
+    notification(state, booking, "Confermata");
+  });
   const state = await readState();
   const booking = state.bookings.find((b) => b.orderId === order.id)!;
   assert.equal(booking.status, "confirmed");
   assert.equal(booking.paymentMethod, "cash");
   const emails = state.jobs.filter(
-    (j) => j.type === "email" && j.bookingPnr === booking.pnr && j.to === booking.email,
+    (j) => j.type === "email" && j.bookingPnr === booking.pnr && j.to === booking.email && j.key.includes(":Confermata:"),
   );
   assert.equal(emails.length, 1);
   assert.equal(emails[0].subject, "Citta Vecchia e Ponte Carlo senza stress");

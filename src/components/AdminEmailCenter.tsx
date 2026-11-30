@@ -19,6 +19,11 @@ import { blockEnterSubmit } from "@/lib/form-guards";
 type TemplateKey = keyof Settings["emailTemplates"];
 type EditKey = TemplateKey | "footer";
 const templates: { key: EditKey; name: string; description: string }[] = [
+  { key: "received", name: "Prenotazione ricevuta", description: "Ricevuta inviata alla creazione" },
+  { key: "inquiry", name: "Nuova richiesta", description: "Notifica delle richieste dal sito" },
+  { key: "adminCancelled", name: "Avviso operativo di cancellazione", description: "Notifica di cancellazione allo staff" },
+  { key: "lowSeats", name: "Posti in esaurimento", description: "Avviso di disponibilità ridotta" },
+  { key: "manualRefund", name: "Rimborso da gestire", description: "Avviso operativo per il rimborso" },
   {
     key: "confirmed",
     name: "Conferma cliente",
@@ -104,6 +109,7 @@ export function AdminEmailCenter({
   const [editing, setEditing] = useState<EditKey | null>(null),
     [jobId, setJobId] = useState<string | null>(null),
     [draft, setDraft] = useState(settings);
+  const [recipientInput, setRecipientInput] = useState("");
   const [editorTab, setEditorTab] = useState("text");
   const tableArea = useRef<HTMLDivElement>(null),
     dialog = useRef<HTMLDialogElement>(null);
@@ -165,9 +171,20 @@ export function AdminEmailCenter({
     template = templates.find((item) => item.key === editing);
   function edit(key: EditKey) {
     setDraft(structuredClone(settings));
+    setRecipientInput(key === "footer" ? "" : settings.emailTemplates[key].recipients?.join(", ") ?? "");
     setEditing(key);
     setJobId(null);
     setEditorTab("text");
+  }
+  function updateRouting(field: "from" | "recipients", value: string | string[] | undefined) {
+    if (!editing || editing === "footer") return;
+    setDraft((current) => ({
+      ...current,
+      emailTemplates: {
+        ...current.emailTemplates,
+        [editing]: { ...current.emailTemplates[editing], [field]: value },
+      },
+    }));
   }
   function update(field: "subject" | "text" | "html", value: string) {
     if (!editing) return;
@@ -605,6 +622,24 @@ export function AdminEmailCenter({
                       required
                     />
                   </label>
+                )}
+                {editing !== "footer" && (
+                  <>
+                    <label className={css.field}>
+                      Mittente
+                      <input className="text-input" type="email" value={selected?.from ?? ""} placeholder="Mittente predefinito del provider"
+                        onChange={(event) => updateRouting("from", event.target.value || undefined)} />
+                    </label>
+                    <label className={css.field}>
+                      {["received", "confirmed", "modified", "cancelled", "expired", "refunded"].includes(editing) ? "Destinatari aggiuntivi (copia nascosta)" : "Destinatari"}
+                      <input className="text-input" type="email" multiple value={recipientInput} placeholder="indirizzo@esempio.it, altro@esempio.it"
+                        onChange={(event) => {
+                          setRecipientInput(event.target.value);
+                          const addresses = event.target.value.split(",").map((address) => address.trim()).filter(Boolean);
+                          updateRouting("recipients", addresses.length ? [...new Set(addresses)] : undefined);
+                        }} />
+                    </label>
+                  </>
                 )}
                 <nav className={css.editorTabs} aria-label="Campi del modello">
                   {[

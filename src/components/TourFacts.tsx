@@ -12,9 +12,10 @@ function priceLabel(
   tour: Tour,
   priceCents: number,
   estimatedEuroCents?: number,
+  displayFree?: boolean,
 ) {
   if (priceCents === 0)
-    return isFreeTour(tour) ? "Offerta libera" : "Gratis";
+    return isFreeTour(tour) && !displayFree ? "Offerta libera" : "Gratis";
   const main = formatMoney(priceCents, tour.currency);
   const euro =
     tour.currency === "CZK" ? estimatedEuroPrice(estimatedEuroCents) : "";
@@ -40,6 +41,7 @@ export function TourFacts({
             tour,
             c.priceCents,
             c.estimatedEuroCents,
+            c.displayFree,
           )}`}
         </li>
       ))}
@@ -90,7 +92,7 @@ export function TourFacts({
                 : "Nessuna barriera architettonica segnalata"}
             </p>
           )}
-          {(tour.schedule?.enabled || !!tour.calendarRules?.length) && (
+          {(tour.schedule?.enabled || !!tour.weeklySchedules?.length || !!tour.calendarRules?.length) && (
             <li>Giorni e orari disponibili nel calendario di prenotazione.</li>
           )}
           {!compact && (

@@ -25,6 +25,7 @@ const env = {
     },
   ]),
   STRIPE_SECRET_KEY: "",
+  RESEND_API_KEY: "",
   SMTP_HOST: "",
   IMAP_HOST: "",
   TWILIO_CONTENT_SID: "",

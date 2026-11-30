@@ -23,7 +23,7 @@ const timeFormatter = new Intl.DateTimeFormat("it-IT", {
 export function formatMoney(cents: number, currency = "EUR") {
   let formatter = moneyFormatters.get(currency);
   if (!formatter) {
-    formatter = new Intl.NumberFormat("it-IT", { style: "currency", currency });
+    formatter = new Intl.NumberFormat("it-IT", { style: "currency", currency, minimumFractionDigits: 0, maximumFractionDigits: 0 });
     moneyFormatters.set(currency, formatter);
   }
   return formatter.format(cents / 100);
@@ -53,6 +53,8 @@ export function guideAnchor(title: string) {
 export function minutesToLabel(minutes: number) {
   const hours = Math.floor(minutes / 60);
   const rest = minutes % 60;
-  if (!rest) return `${hours} ore`;
-  return `${hours}h ${rest}m`;
+  const hourLabel = hours === 1 ? "1 ora" : `${hours} ore`;
+  if (!rest) return hourLabel;
+  const minuteLabel = rest === 1 ? "1 minuto" : `${rest} minuti`;
+  return hours ? `${hourLabel} e ${minuteLabel}` : minuteLabel;
 }

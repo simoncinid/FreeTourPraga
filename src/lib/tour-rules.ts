@@ -1,3 +1,4 @@
+import { formatMoney } from "./format";
 import type { Tour } from "./types";
 
 export const FREE_GROUP_LIMIT = 6;
@@ -6,25 +7,20 @@ export const FREE_GROUP_PRICE_CENTS = 1200;
 export function isFreeTour(tour: Pick<Tour, "basePriceCents" | "isFreeTour">) {
   return tour.isFreeTour ?? tour.basePriceCents === 0;
 }
-export function tourPrices(tour: Tour, guests: number) {
-  const group =
-    isFreeTour(tour) &&
-    (tour.freeGroupMode ?? "fixed") === "fixed" &&
-    guests > (tour.freeGroupLimit ?? FREE_GROUP_LIMIT);
+export function tourPrices(
+  tour: Tour,
+  guests: number,
+  participants?: { categoryId: string; quantity: number }[],
+) {
+  const group = minimumContribution(tour, guests, participants) > 0;
   return {
-    adult: group
-      ? (tour.freeGroupPriceCents ?? FREE_GROUP_PRICE_CENTS)
-      : isFreeTour(tour)
+    adult: isFreeTour(tour)
         ? 0
         : tour.basePriceCents,
-    child: group
-      ? (tour.freeGroupPriceCents ?? FREE_GROUP_PRICE_CENTS)
-      : isFreeTour(tour)
+    child: isFreeTour(tour)
         ? 0
         : tour.childPriceCents,
-    infant: group
-      ? (tour.freeGroupPriceCents ?? FREE_GROUP_PRICE_CENTS)
-      : isFreeTour(tour)
+    infant: isFreeTour(tour)
         ? 0
         : tour.infantPriceCents,
     fixedGroup: group,
@@ -36,6 +32,7 @@ export const DEFAULT_CANCELLATION_CLAUSE =
 
 type CancellationSource = {
   cancellationClause?: string | null;
+  refundBands?: Tour["refundBands"];
 };
 
 /** Tour (se valorizzato) → globale → testo standard. */
@@ -43,6 +40,16 @@ export function resolveCancellationClause(
   source?: CancellationSource | null,
   settings?: CancellationSource | null,
 ) {
+  const bands = source?.refundBands;
+  if (bands) {
+    const full = `100% con almeno ${bands.fullHours} ore di anticipo`;
+    const half = `50% da ${bands.halfHours} a meno di ${bands.fullHours} ore prima della partenza`;
+    const zero = bands.zeroHours ? `0% da ${bands.zeroHours} a meno di ${bands.halfHours} ore prima` : `0% con meno di ${bands.halfHours} ore di anticipo`;
+    const deadline = bands.zeroHours
+      ? ` Per cancellare con meno di ${bands.zeroHours} ore di anticipo, contatta lo staff.`
+      : "";
+    return `Rimborso: ${full}, ${half}, ${zero}.${deadline}`;
+  }
   const tourText = source?.cancellationClause?.trim();
   if (tourText) return tourText;
   const globalText = settings?.cancellationClause?.trim();
@@ -72,18 +79,46 @@ export function bookingDeadlineNote(tour: Tour) {
   if (cutoff === undefined && !minutes) return "";
   const hours = cutoff ?? 0;
   const label = minutes ? `${hours} ore e ${minutes} minuti` : `${hours} ore`;
-  if (tour.advanceBookingHours && tour.advanceBookingHours * 60 > hours * 60 + minutes)
-    return `Prenota con almeno ${tour.advanceBookingHours} ore di anticipo. Se ci sono ancora posti, puoi prenotare fino a ${label} prima della partenza.`;
   if (hours === 0 && minutes === 0)
     return "Puoi prenotare prima dell’inizio del tour, salvo disponibilità.";
   return `Prenotazioni online fino a ${label} prima della partenza, salvo disponibilità.`;
 }
 
+/** Partecipanti che contano per la soglia gruppi Free Tour (esclude «visualizza gratis»). */
+export function groupThresholdGuests(
+  tour: Pick<Tour, "priceCategories">,
+  guests: number,
+  participants?: { categoryId: string; quantity: number }[],
+) {
+  if (!participants?.length) return guests;
+  const freeIds = new Set(
+    (tour.priceCategories ?? [])
+      .filter((category) => category.displayFree)
+      .map((category) => category.id),
+  );
+  if (!freeIds.size) return guests;
+  return participants.reduce(
+    (total, entry) =>
+      total + (freeIds.has(entry.categoryId) ? 0 : entry.quantity),
+    0,
+  );
+}
+
+export function minimumContribution(
+  tour: Tour,
+  guests: number,
+  participants?: { categoryId: string; quantity: number }[],
+) {
+  const counted = groupThresholdGuests(tour, guests, participants);
+  return isFreeTour(tour) && counted > (tour.freeGroupLimit ?? FREE_GROUP_LIMIT)
+    ? tour.freeGroupPriceCents || FREE_GROUP_PRICE_CENTS
+    : 0;
+}
+
 export function freeTourNote(tour: Tour) {
-  const limit = tour.freeGroupLimit ?? FREE_GROUP_LIMIT;
-  if (tour.freeGroupMode === "none")
-    return "Tour a offerta libera: scegli il contributo da riconoscere alla guida al termine della visita.";
-  if (tour.freeGroupMode === "contact")
-    return `Per gruppi superiori a ${limit} persone contattaci per concordare un pagamento minimo o organizzare un tour privato.`;
-  return `Tour a offerta libera. Per gruppi superiori a ${limit} persone: ${((tour.freeGroupPriceCents ?? FREE_GROUP_PRICE_CENTS) / 100).toFixed(2)} ${tour.currency ?? "EUR"} a persona.`;
+  return `Per i gruppi superiori a ${tour.freeGroupLimit ?? FREE_GROUP_LIMIT} persone vi consigliamo di contattarci per organizzare un tour privato`;
+}
+
+export function minimumContributionNote(cents: number) {
+  return `Offerta minima di ${formatMoney(cents)} a persona, da lasciare alla guida al termine del tour.`;
 }

@@ -12,9 +12,11 @@ export type TourInfoField = "inclusions" | "exclusions" | "safetyNotes";
 export function TourItinerary({
   tour,
   editable = false,
+  onRemovePhoto,
 }: {
   tour: Tour;
   editable?: boolean;
+  onRemovePhoto?: (row: number, index: number) => void;
 }) {
   const highlights = tour.highlights.map((text, index) => ({
     text,
@@ -26,7 +28,7 @@ export function TourItinerary({
     .map((group, index) => ({ ...group, index }))
     .filter(({ start }) => start < highlights.length);
   if (!groups.length)
-    return <TourHighlights items={highlights} editable={editable} />;
+    return <TourHighlights items={highlights} editable={editable} onRemovePhoto={onRemovePhoto} />;
   return groups.map((group, index) => (
     <div key={group.start} className="mb-5 last:mb-0">
       <h3 className="display-sm mb-3">
@@ -35,6 +37,7 @@ export function TourItinerary({
       <TourHighlights
         items={highlights.slice(group.start, groups[index + 1]?.start)}
         editable={editable}
+        onRemovePhoto={onRemovePhoto}
       />
     </div>
   ));

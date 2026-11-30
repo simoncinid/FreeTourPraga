@@ -255,10 +255,11 @@ export default async function TourDetailPage({ params, searchParams }: Props) {
                 )}
               </div>
             </section>
-            <SectionBlocks blocks={tour.contentBlocks} tourEditable />
+            {editing ? <CmsPreviewMount id="cms-tour-contentBlocks" /> : <SectionBlocks blocks={tour.contentBlocks} tourEditable />}
             <section id="dettagli" className={panels.highlightPanel}>
-              <h2 className="display-md mb-4">
+              <h2 className="display-md mb-4 flex flex-wrap items-center gap-3">
                 {label("headingItinerario", "Itinerario")}
+                {editing ? <CmsPreviewMount id="cms-tour-add-highlights" inline /> : null}
               </h2>
               {editing ? <CmsPreviewMount id="cms-tour-highlights" /> : <TourItinerary tour={tour} />}
             </section>
@@ -268,10 +269,16 @@ export default async function TourDetailPage({ params, searchParams }: Props) {
               </h2>
               <div className="grid gap-4 md:grid-cols-2">
                 <div className={`card p-6 ${panels.practicalPanel}`}>
-                  <h3 className="display-sm mb-3 flex items-center gap-2"><PackageCheck aria-hidden /> {label("headingIncluso", "Incluso")}</h3>
+                  <h3 className="display-sm mb-3 flex flex-wrap items-center gap-2"><PackageCheck aria-hidden /> {label("headingIncluso", "Incluso")}{editing ? <CmsPreviewMount id="cms-tour-add-inclusions" inline /> : null}</h3>
                   {editing ? <CmsPreviewMount id="cms-tour-inclusions" /> : <TourInfoList tour={tour} field="inclusions" />}
                   {editing ? (
-                    <CmsPreviewMount id="cms-tour-exclusions" />
+                    <>
+                      <h3 className="display-sm mb-3 mt-5 flex flex-wrap items-center gap-2">
+                        {label("headingEscluso", "Non incluso")}
+                        <CmsPreviewMount id="cms-tour-add-exclusions" inline />
+                      </h3>
+                      <CmsPreviewMount id="cms-tour-exclusions" />
+                    </>
                   ) : (
                     <TourInfoList
                       tour={tour}
@@ -285,7 +292,7 @@ export default async function TourDetailPage({ params, searchParams }: Props) {
                   )}
                 </div>
                 <div className={`card p-6 ${panels.practicalPanel}`}>
-                  <h3 className="display-sm mb-3 flex items-center gap-2"><Info aria-hidden /> {label("headingPratiche", "Informazioni pratiche")}</h3>
+                  <h3 className="display-sm mb-3 flex flex-wrap items-center gap-2"><Info aria-hidden /> {label("headingPratiche", "Informazioni pratiche")}{editing ? <CmsPreviewMount id="cms-tour-add-safetyNotes" inline /> : null}</h3>
                   <ul className={`${panels.practicalList} body-md mb-3`}>
                     {(tour.operatingDays || tour.departureTime) && (
                       <li>

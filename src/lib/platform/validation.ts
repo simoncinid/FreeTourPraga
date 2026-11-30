@@ -65,7 +65,7 @@ export const calendarOperationSchema = z
       .array(z.number().int().min(0).max(6))
       .min(1)
       .max(7)
-      .default([0, 1, 2, 3, 4, 5, 6]),
+      .default([1, 2, 3, 4, 5, 6, 0]),
     times: z
       .array(z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/))
       .max(20)
@@ -93,6 +93,7 @@ export const calendarOperationSchema = z
 export const itemSchema = z.object({
   tourSlug: text(),
   slotId: text(),
+  acceptedMinimumContributionCents: z.number().int().positive().max(10000000).optional(),
   adults: z.number().int().min(0).max(10000),
   participants: z
     .array(
@@ -129,7 +130,12 @@ export const checkoutSchema = z.object({
   whatsappConsent: z.boolean().default(false),
 });
 export const publicCheckoutSchema = checkoutSchema.omit({ paymentMethod: true, notesHtml: true });
+const emailRoutingFields = {
+  from: z.string().email().optional(),
+  recipients: z.array(z.string().email()).max(50).optional(),
+};
 const emailKindTemplateSchema = z.object({
+  ...emailRoutingFields,
   subject: text(200),
   text: z.string().trim().min(1).max(20000),
   html: z.string().trim().min(1).max(50000),
@@ -153,12 +159,18 @@ export const settingsSchema = z.object({
   retentionDays: z.number().int().min(30).max(3650),
   emailFooter: text(1000),
   emailTemplates: z.object({
+    received: emailKindTemplateSchema.optional(),
     confirmed: emailKindTemplateSchema,
+    adminCancelled: emailKindTemplateSchema.optional(),
+    inquiry: emailKindTemplateSchema.optional(),
+    lowSeats: emailKindTemplateSchema.optional(),
+    manualRefund: emailKindTemplateSchema.optional(),
     modified: emailKindTemplateSchema,
     cancelled: emailKindTemplateSchema,
     expired: emailKindTemplateSchema.optional(),
     refunded: emailKindTemplateSchema.optional(),
     admin: z.object({
+      ...emailRoutingFields,
       subject: text(200),
       text: z.string().trim().min(1).max(20000),
     }),
@@ -205,11 +217,13 @@ export const tourSchema = z.object({
             .max(80),
           label: text(150),
           priceCents: z.number().int().min(0).max(10000000),
+          displayFree: z.boolean().optional(),
           estimatedEuroCents: z.number().int().min(0).max(10000000).optional(),
           minAge: z.number().int().min(0).max(120).optional(),
           maxAge: z.number().int().min(0).max(120).optional(),
           description: z.string().max(500).optional(),
         })
+        .refine((v) => !v.displayFree || v.priceCents === 0, "Gratis è riservato ai prezzi pari a zero")
         .refine(
           (v) =>
             v.minAge === undefined ||
@@ -349,6 +363,7 @@ export const tourSchema = z.object({
       "Sigla di 2-6 caratteri",
     )
     .optional(),
+  bookingCode: z.string().trim().toUpperCase().regex(/^[A-Z]{2}$/, "Usa due lettere per la sigla prenotazioni").optional(),
   title: text(),
   category: text(),
   shortDescription: z.string().trim().max(1000),
@@ -416,6 +431,7 @@ export const tourSchema = z.object({
     .max(500)
     .optional(),
   walkingLabel: z.string().trim().min(1).max(80).optional(),
+  refundBands: z.object({ fullHours: z.number().int().min(0).max(8760), halfHours: z.number().int().min(0).max(8760), zeroHours: z.number().int().min(0).max(8760) }).refine(({ fullHours, halfHours, zeroHours }) => fullHours > halfHours && halfHours > zeroHours, "Le soglie devono essere in ordine decrescente").optional(),
   cancellationHours: z.number().min(0).max(720).optional(),
   cancellationClause: z.string().max(4000).optional(),
   advanceBookingHours: z.number().min(0).max(168).optional(),
@@ -424,6 +440,13 @@ export const tourSchema = z.object({
   lateRefundPercent: z.number().min(0).max(100).optional(),
   reminderHours: z.number().min(1).max(168).optional(),
   reminderTemplate: z.string().max(10000).optional(),
+  weeklySchedules: z.array(z.object({
+    from: localDateSchema,
+    to: localDateSchema,
+    weekdays: z.array(z.number().int().min(0).max(6)).min(1).max(7).refine((days) => new Set(days).size === days.length),
+    times: z.array(z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/)).min(1).max(10).refine((times) => new Set(times).size === times.length),
+    capacity: z.number().int().min(1).max(10000),
+  }).refine(({ from, to }) => from <= to && (Date.parse(to) - Date.parse(from)) / 86400000 <= 366, "Il periodo deve durare al massimo un anno")).max(100).optional(),
   schedule: z
     .object({
       enabled: z.boolean(),

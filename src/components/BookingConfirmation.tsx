@@ -3,6 +3,7 @@ import ui from "./public-ui.module.css";
 import { CheckCircle2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { bookingLabels, bookingState } from "@/lib/platform/booking-states";
 import { formatMoney } from "@/lib/format";
 import type { orderConfirmation } from "@/lib/platform/booking";
 type Receipt = Awaited<ReturnType<typeof orderConfirmation>>;
@@ -176,23 +177,16 @@ export function BookingConfirmation() {
                   <span
                     className={`status-chip ${b.status === "confirmed" ? "status-success" : b.status === "pending" || b.status === "awaiting_payment" ? "status-warning" : "status-muted"}`}
                   >
-                    {
-                      {
-                        confirmed: "Confermata",
-                        pending: "In attesa di messaggio WhatsApp",
-                        awaiting_payment: "In attesa di pagamento",
-                        cancelled: "Cancellata",
-                        present: "Partecipazione registrata",
-                        no_show: "Assente",
-                      }[b.status]
-                    }
+                    {bookingLabels[bookingState(b.status)]}
                   </span>
                 </div>
                 <h2 className="display-md">{b.tourTitle}</h2>
                 {b.status !== "cancelled" && b.totalCents > 0 && (
                   <p className="whitespace-pre-wrap">
-                    {b.paymentStatus === "paid"
+                    {b.paidCents >= b.totalCents && b.totalCents > 0
                       ? "Pagamento registrato."
+                      : b.paidCents > 0
+                        ? `Acconto ricevuto: ${formatMoney(b.paidCents, b.currency)}. Saldo: ${formatMoney(b.totalCents - b.paidCents, b.currency)}.`
                       : b.paymentMethod === "whatsapp"
                         ? "Saldo da concordare su WhatsApp."
                         : b.paymentMethod === "bank_transfer"
@@ -214,7 +208,7 @@ export function BookingConfirmation() {
                         .map((c) => `${c.quantity} ${c.label}`)
                         .join(" · ")
                     : `${b.adults} adulti · ${b.children} bambini · ${b.infants} infanti`}
-                  · {formatMoney(b.totalCents, b.currency)}
+                  {!b.minimumContributionCents && <> · {formatMoney(b.totalCents, b.currency)}</>}
                 </p>
                 <p>
                   {b.meetingPoint}

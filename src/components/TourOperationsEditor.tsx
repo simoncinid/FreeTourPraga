@@ -1,8 +1,8 @@
 "use client";
 import { useState } from "react";
-import { Plus, Trash2, Info } from "lucide-react";
+import { Plus, Trash2, Info, Pencil } from "lucide-react";
 import type { CatalogTour } from "@/lib/platform/model";
-import { pragueLocal } from "@/lib/platform/time";
+import { pragueLocal, weekdays } from "@/lib/platform/time";
 import {
   RecordDrawer,
   RecordPager,
@@ -26,16 +26,24 @@ export function TourOperationsEditor({
     [help, setHelp] = useState(false),
     [date, setDate] = useState(today),
     [times, setTimes] = useState("");
-  const schedule = t.schedule ?? {
-    enabled: false,
-    from: today,
-    to: `${Number(today.slice(0, 4)) + 1}${today.slice(4)}`,
-    weekdays: [1, 2, 3, 4, 5, 6, 0],
-    times: ["10:00"],
-    capacity: t.maxGuests,
+  type Schedule = NonNullable<CatalogTour["weeklySchedules"]>[number];
+  const schedules = t.weeklySchedules ?? (t.schedule?.enabled ? [{
+    from: t.schedule.from, to: t.schedule.to, weekdays: t.schedule.weekdays,
+    times: t.schedule.times, capacity: t.schedule.capacity,
+  }] : []);
+  const emptySchedule = (): Schedule => ({ from: "", to: "", weekdays: [1, 2, 3, 4, 5, 6, 0], times: [""], capacity: 0 });
+  const [schedule, setSchedule] = useState(emptySchedule);
+  const [editingSchedule, setEditingSchedule] = useState<number | null>(null);
+  const update = (patch: Partial<Schedule>) => setSchedule((current) => ({ ...current, ...patch }));
+  const periodValid = !!schedule.from && !!schedule.to && schedule.from <= schedule.to &&
+    (Date.parse(schedule.to) - Date.parse(schedule.from)) / 86400000 <= 366;
+  const capacityValid = schedule.capacity >= 1 && schedule.capacity <= 10000;
+  const timesValid = schedule.times.every((time) => /^([01]\d|2[0-3]):[0-5]\d$/.test(time)) &&
+    new Set(schedule.times).size === schedule.times.length;
+  const resetSchedule = () => {
+    setSchedule(emptySchedule());
+    setEditingSchedule(null);
   };
-  const update = (patch: Partial<typeof schedule>) =>
-    change("schedule", { ...schedule, ...patch });
   const closures = [
     ...closedDates.map((day) => ({
       date: day,
@@ -96,133 +104,72 @@ export function TourOperationsEditor({
             <Info size={16} />
           </button>
         </header>
-        <label className={css.check}>
-          <input
-            type="checkbox"
-            checked={schedule.enabled}
-            onChange={(e) => update({ enabled: e.target.checked })}
-          />
-          Programma le partenze ricorrenti
-        </label>
-        {schedule.enabled && (
-          <>
-            <div className={css.three}>
-              <label>
-                Dal *
-                <input
-                  className="text-input"
-                  type="date"
-                  required
-                  value={schedule.from}
-                  onChange={(e) => update({ from: e.target.value })}
-                />
-              </label>
-              <label>
-                Al *
-                <input
-                  className="text-input"
-                  type="date"
-                  required
-                  min={schedule.from}
-                  value={schedule.to}
-                  onChange={(e) => update({ to: e.target.value })}
-                />
-              </label>
-              <label>
-                Posti per partenza *
-                <CountInput
-                  value={schedule.capacity}
-                  min={1}
-                  max={10000}
-                  placeholder="Es. 25"
-                  required
-                  onChange={(capacity) => update({ capacity })}
-                />
-              </label>
-            </div>
-            <fieldset className={css.weekdays}>
-              <legend>Giorni della settimana</legend>
-              {["Dom", "Lun", "Mar", "Mer", "Gio", "Ven", "Sab"].map(
-                (day, index) => (
-                  <label
-                    key={day}
-                    title={
-                      [
-                        "Domenica",
-                        "Lunedì",
-                        "Martedì",
-                        "Mercoledì",
-                        "Giovedì",
-                        "Venerdì",
-                        "Sabato",
-                      ][index]
-                    }
-                  >
-                    <input
-                      type="checkbox"
-                      checked={schedule.weekdays.includes(index)}
-                      onChange={(e) =>
-                        update({
-                          weekdays: e.target.checked
-                            ? [...schedule.weekdays, index]
-                            : schedule.weekdays.filter((d) => d !== index),
-                        })
-                      }
-                    />
-                    {day}
-                  </label>
-                ),
-              )}
-            </fieldset>
-            <fieldset className={css.timeField}>
-              <legend>Orari di partenza</legend>
-              <div className={css.timeGrid}>
-                {schedule.times.map((time, index) => (
-                  <div key={index}>
-                    <input
-                      className="text-input"
-                      aria-label={`Orario ${index + 1}`}
-                      type="time"
-                      value={time}
-                      required
-                      onChange={(e) =>
-                        update({
-                          times: schedule.times.map((value, i) =>
-                            i === index ? e.target.value : value,
-                          ),
-                        })
-                      }
-                    />
-                    <button
-                      type="button"
-                      aria-label={`Rimuovi orario ${index + 1}`}
-                      className={records.icon}
-                      disabled={schedule.times.length === 1}
-                      onClick={() =>
-                        update({
-                          times: schedule.times.filter((_, i) => i !== index),
-                        })
-                      }
-                    >
-                      <Trash2 size={13} />
-                    </button>
-                  </div>
-                ))}
-                <button
-                  type="button"
-                  className="button-secondary"
-                  disabled={schedule.times.length >= 10}
-                  onClick={() =>
-                    update({ times: [...schedule.times, "14:00"] })
-                  }
-                >
-                  <Plus size={14} />
-                  Orario
-                </button>
+        <div className={css.three}>
+          <label>Dal
+            <input className="text-input" type="date" value={schedule.from} onChange={(event) => update({ from: event.target.value })} />
+          </label>
+          <label>Al
+            <input className="text-input" type="date" value={schedule.to} onChange={(event) => update({ to: event.target.value })} />
+          </label>
+          <label>Posti per partenza
+            <CountInput value={schedule.capacity || undefined} min={1} max={10000} disabled={!periodValid}
+              placeholder="Es. 25" onChange={(capacity) => update({ capacity: capacity ?? 0 })} />
+          </label>
+        </div>
+        {schedule.from && schedule.to && !periodValid && <p role="alert">Scegli un periodo in ordine cronologico di massimo un anno.</p>}
+        <fieldset className={css.weekdays} disabled={!periodValid || !capacityValid}>
+          <legend>Giorni della settimana</legend>
+          {weekdays.map(({ day, short }) => (
+            <label key={day}>
+              <input type="checkbox" checked={schedule.weekdays.includes(day)}
+                onChange={(event) => update({ weekdays: event.target.checked ? [...schedule.weekdays, day] : schedule.weekdays.filter((entry) => entry !== day) })} />
+              {short}
+            </label>
+          ))}
+        </fieldset>
+        <fieldset className={css.timeField} disabled={!periodValid || !capacityValid}>
+          <legend>Orari di partenza</legend>
+          <div className={css.timeGrid}>
+            {schedule.times.map((time, index) => (
+              <div key={index}>
+                <input className="text-input" aria-label={`Orario ${index + 1}`} type="time" value={time}
+                  onChange={(event) => update({ times: schedule.times.map((value, i) => i === index ? event.target.value : value) })} />
+                <button type="button" className={records.icon} aria-label={`Rimuovi orario ${index + 1}`} disabled={schedule.times.length === 1}
+                  onClick={() => update({ times: schedule.times.filter((_, i) => i !== index) })}><Trash2 size={13} /></button>
               </div>
-            </fieldset>
-          </>
-        )}
+            ))}
+            <button type="button" className="button-secondary" disabled={schedule.times.length >= 10} onClick={() => update({ times: [...schedule.times, ""] })}>
+              <Plus size={14} /> Orario
+            </button>
+          </div>
+        </fieldset>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className="button-primary"
+            disabled={!periodValid || !capacityValid || !timesValid || !schedule.weekdays.length || (editingSchedule === null && schedules.length >= 100)}
+            onClick={() => {
+              const next = [...schedules];
+              next[editingSchedule ?? next.length] = { ...schedule, weekdays: weekdays.map(({ day }) => day).filter((day) => schedule.weekdays.includes(day)), times: [...schedule.times].sort() };
+              change("weeklySchedules", next);
+              resetSchedule();
+            }}>
+            {editingSchedule === null ? "Aggiungi regola" : "Salva regola"}
+          </button>
+          {editingSchedule !== null && <button type="button" className="button-secondary" onClick={resetSchedule}>Annulla modifica</button>}
+        </div>
+        <p className={css.hint}>Salva il tour per applicare le regole. Quando due regole coprono lo stesso orario, vale la capienza dell’ultima in elenco.</p>
+        {!!schedules.length && <ol className={css.scheduleRules}>{schedules.map((rule, index) => (
+          <li key={index}>
+            <div><strong>{rule.from.split("-").reverse().join("/")} – {rule.to.split("-").reverse().join("/")}</strong>
+              <p>{weekdays.filter(({ day }) => rule.weekdays.includes(day)).map(({ short }) => short).join(", ")} · {rule.times.join(", ")} · {rule.capacity} posti</p>
+            </div>
+            <div className="flex gap-2">
+              <button type="button" className={records.icon} aria-label={`Modifica regola ${index + 1}`}
+                onClick={() => { setSchedule(rule); setEditingSchedule(index); }}><Pencil size={14} /></button>
+              <button type="button" className={`${records.icon} ${records.danger}`} aria-label={`Rimuovi regola ${index + 1}`}
+                onClick={() => { change("weeklySchedules", schedules.filter((_, i) => i !== index)); resetSchedule(); }}><Trash2 size={14} /></button>
+            </div>
+          </li>
+        ))}</ol>}
       </section>
       <section hidden={tab !== "closures"} className={records.center}>
         <div className={records.toolbar}>
@@ -327,7 +274,7 @@ export function TourOperationsEditor({
               className="text-input"
               value={t.operatingDays || ""}
               disabled={
-                t.schedule?.enabled ||
+                !!schedules.length ||
                 !!t.calendarRules?.length ||
                 !!t.slots.length
               }
@@ -340,7 +287,7 @@ export function TourOperationsEditor({
               className="text-input"
               value={t.departureTime || ""}
               disabled={
-                t.schedule?.enabled ||
+                !!schedules.length ||
                 !!t.calendarRules?.length ||
                 !!t.slots.length
               }

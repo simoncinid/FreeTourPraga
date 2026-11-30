@@ -299,15 +299,16 @@ try {
   assert.equal(bank.paymentStatus, "pending");
   assert.equal(bank.paymentMethod, "bank_transfer");
   assert.equal(bank.paymentInstructions, t.paymentInstructions);
+  await call("admin/jobs/run", {});
   await call(
     "admin/booking",
-    { pnr: bank.pnr, action: "update", paymentStatus: "paid", notify: false },
+    { pnr: bank.pnr, action: "update", paymentStatus: "paid_link", notify: false },
     "PATCH",
   );
   state = await call("admin/state");
   assert.equal(
     state.bookings.find((b) => b.pnr === bank.pnr).paymentStatus,
-    "paid",
+    "paid_link",
   );
   await call(
     "admin/booking",
@@ -326,8 +327,8 @@ try {
   );
   state = await call("admin/state");
   assert.equal(
-    state.bookings.find((b) => b.pnr === bank.pnr).paymentStatus,
-    "refunded",
+    state.bookings.find((b) => b.pnr === bank.pnr).refundStatus,
+    "succeeded",
   );
   pass(
     "A04/A09/T21: categorie affiliate personalizzate, singolo vs pacchetto esplicito, prenotazione staff con bonifico e registrazione incasso",

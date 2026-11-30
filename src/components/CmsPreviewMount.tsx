@@ -2,12 +2,19 @@
 
 import { useEffect, useRef } from "react";
 
-export function CmsPreviewMount({ id }: { id: string }) {
-  const mount = useRef<HTMLDivElement>(null);
+export function CmsPreviewMount({
+  id,
+  inline = false,
+}: {
+  id: string;
+  inline?: boolean;
+}) {
+  const mount = useRef<HTMLElement>(null);
   useEffect(() => {
     if (mount.current) mount.current.dataset.cmsMounted = "true";
   }, []);
-  return <div id={id} ref={mount} />;
+  const Tag = inline ? "span" : "div";
+  return <Tag id={id} ref={mount as never} />;
 }
 
 export function observePreviewMounts(doc: Document, update: () => void) {

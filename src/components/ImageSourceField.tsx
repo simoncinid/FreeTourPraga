@@ -23,6 +23,19 @@ export async function uploadAdminImage(file: File): Promise<string> {
   return data.url as string;
 }
 
+export async function importTourImage(source: string) {
+  const url = new URL(source, window.location.origin);
+  if (/\.webp$/i.test(url.pathname)) return source;
+  const response = await fetch("/api/platform/admin/media", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ source }),
+  });
+  const data = await response.json();
+  if (!response.ok) throw Error(data.error || "Importazione immagine non riuscita");
+  return data.url as string;
+}
+
 function previewable(url: string) {
   return /^\/(?!\/)|^https:\/\//.test(url);
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import { useRef, useState } from "react";
 import type { TourPhoto } from "@/lib/types";
 import styles from "./tour-gallery.module.css";
@@ -10,19 +10,36 @@ export function TourGallery({
   title,
   photos,
   editPaths,
+  onRemovePhoto,
+  onAddPhoto,
   editable = false,
+  canAdd = true,
 }: {
   title: string;
   photos: TourPhoto[];
   editPaths?: string[];
+  onRemovePhoto?: (index: number) => void;
+  onAddPhoto?: () => void;
   editable?: boolean;
+  canAdd?: boolean;
 }) {
   const [selected, setSelected] = useState(0);
   const [lastLoaded, setLastLoaded] = useState(photos[0]);
   const thumbnails = useRef<HTMLDivElement>(null);
   const active = photos[selected];
   const rows = Math.min(3, Math.ceil(photos.length / 2));
-  if (!active) return null;
+  if (!active) {
+    if (!(editable && onAddPhoto && canAdd)) return null;
+    return (
+      <div className={`${styles.gallery} ${styles.single}`} role="region" aria-label={`Foto del tour: ${title}`}>
+        <div className={styles.main}>
+          <button type="button" className={styles.addPhoto} onClick={onAddPhoto}>
+            + Foto
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   function select(index: number) {
     const next = (index + photos.length) % photos.length;
@@ -82,6 +99,12 @@ export function TourGallery({
           className={styles.photo}
           onLoad={() => setLastLoaded(active)}
         />
+        {editable && onAddPhoto && canAdd && (
+          <button type="button" className={styles.addPhoto} onClick={onAddPhoto}>
+            + Foto
+          </button>
+        )}
+        {onRemovePhoto && <button type="button" className="tour-photo-remove" aria-label="Rimuovi foto selezionata" onClick={() => onRemovePhoto(selected)}><X size={15} /></button>}
         {photos.length > 1 && (
           <>
             <button
@@ -106,7 +129,7 @@ export function TourGallery({
           {selected + 1} / {photos.length}
         </span>
       </div>
-      <div
+      {photos.length > 1 && <div
         ref={thumbnails}
         className={styles.thumbnails}
         aria-label="Miniature del tour"
@@ -115,9 +138,9 @@ export function TourGallery({
         }}
       >
         {photos.map((photo, index) => (
+          <div key={photo.url} className={styles.thumbnailCell}>
           <button
             type="button"
-            key={photo.url}
             className={styles.thumbnail}
             aria-label={`Mostra foto ${index + 1}: ${photo.alt}`}
             aria-pressed={selected === index}
@@ -134,8 +157,10 @@ export function TourGallery({
               className={styles.thumbnailPhoto}
             />
           </button>
+          {onRemovePhoto && <button type="button" className="tour-photo-remove" aria-label={`Rimuovi foto ${index + 1}`} onClick={() => onRemovePhoto(index)}><X size={13} /></button>}
+          </div>
         ))}
-      </div>
+      </div>}
     </div>
   );
 }

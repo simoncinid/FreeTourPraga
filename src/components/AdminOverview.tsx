@@ -17,6 +17,7 @@ import {
   ChevronRight,
 } from "lucide-react";
 import type { PlatformState, Reservation } from "@/lib/platform/model";
+import { amountPaid } from "@/lib/platform/booking-states";
 import { formatMoney } from "@/lib/format";
 import { pragueLocal } from "@/lib/platform/time";
 import { RecordDrawer, recordsCss } from "./AdminRecords";
@@ -33,11 +34,11 @@ const date = (value: string) =>
     minute: "2-digit",
   });
 
-function money(rows: Reservation[]) {
+function money(rows: Reservation[], amount = (row: Reservation) => row.totalCents) {
   const sums = new Map<string, number>();
   for (const row of rows) {
     const currency = row.currency || "EUR";
-    sums.set(currency, (sums.get(currency) || 0) + row.totalCents);
+    sums.set(currency, (sums.get(currency) || 0) + amount(row));
   }
   return sums.size
     ? [...sums].map(([currency, cents]) => ({
@@ -126,8 +127,8 @@ export function AdminOverview({
     });
   }, [data.bookings, data.tours, range.from, range.to]);
 
-  const collected = scoped.filter((row) => row.paymentStatus === "paid"),
-    outstanding = scoped.filter((row) => row.paymentStatus !== "paid");
+  const collected = scoped.filter((row) => amountPaid(row) > 0),
+    outstanding = scoped.filter((row) => row.totalCents > amountPaid(row));
   const rows = data.inquiries
       .slice()
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
@@ -167,15 +168,15 @@ export function AdminOverview({
       label: "Incassato",
       icon: CircleCheck,
       tone: css.green,
-      values: money(collected),
-      note: `${collected.length} prenotazioni saldate`,
+      values: money(collected, amountPaid),
+      note: `${collected.length} prenotazioni con incassi`,
       href: "/admin/prenotazioni",
     },
     {
       label: "Da incassare",
       icon: Clock3,
       tone: css.amber,
-      values: money(outstanding),
+      values: money(outstanding, (row) => row.totalCents - amountPaid(row)),
       note: `${outstanding.length} prenotazioni da saldare`,
       href: "/admin/prenotazioni",
     },

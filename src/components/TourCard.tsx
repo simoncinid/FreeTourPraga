@@ -6,9 +6,9 @@ import { tourPath } from "@/lib/public-paths";
 import styles from "./public-ui.module.css";
 import Image from "next/image";
 import Link from "next/link";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { QuickBooking } from "@/components/QuickBooking";
-import { ArrowUpRight, Languages, Pointer } from "lucide-react";
+import { ArrowUpRight, CalendarDays, Languages, Minus, Plus, Pointer, Timer, X } from "lucide-react";
 import { Clock, Footprints, MapPin } from "@/components/FlatIcons";
 import { RemovedTourText } from "./RemovedContentStyles";
 import { TourEditableText } from "./TourEditableText";
@@ -18,9 +18,13 @@ import { richHasText, richOrPlain } from "@/lib/rich-text";
 import { minutesToLabel } from "@/lib/format";
 import type { Tour } from "@/lib/types";
 
-export function TourCard({ tour, title, editable = false }: { tour: Tour; title?: string; editable?: boolean }) {
+export function TourCard({ tour, title, editable = false, onRemovePhoto }: {
+  tour: Tour; title?: string; editable?: boolean; onRemovePhoto?: () => void;
+}) {
   const edit = (path: string, kind = "plain") => ({ "data-tour-field": path, "data-tour-kind": editable ? kind : undefined });
   const [booking, setBooking] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const descriptionId = useId();
   const preview = tour.cardPreview;
   const nameHtml = richOrPlain(
     preview?.title?.includes("<") ? preview.title : undefined,
@@ -51,6 +55,7 @@ export function TourCard({ tour, title, editable = false }: { tour: Tour; title?
         className={`${styles.tourCard} card flex h-full flex-col overflow-hidden transition duration-300 hover:-translate-y-1 hover:shadow-card`}
       >
         <RemovedTourText tour={tour} />
+        <div className="relative">
         <Link
           href={href}
           className="relative aspect-[4/3] block overflow-hidden"
@@ -65,6 +70,8 @@ export function TourCard({ tour, title, editable = false }: { tour: Tour; title?
             className="object-cover"
           />
         </Link>
+        {onRemovePhoto && <button type="button" className="tour-photo-remove" aria-label="Rimuovi copertina" onClick={onRemovePhoto}><X size={15} /></button>}
+        </div>
         <div className={styles.tourCardBody}>
           <Link href={href} className={`no-underline ${styles.tourCardTitle}`}>
             {richHasText(nameHtml) ? (
@@ -73,109 +80,45 @@ export function TourCard({ tour, title, editable = false }: { tour: Tour; title?
               <span {...edit("cardPreview.title", "inline")}>{name}</span>
             )}
           </Link>
-          {preview?.description || tour.formattedCopy?.shortDescription ? (
-            <div className={styles.tourCardDesc} {...edit("cardPreview.description", "html")}>
-              <RichContent
-                html={
-                  (preview?.description ||
-                    tour.formattedCopy?.shortDescription)!
-                }
-              />
+          <div className={styles.tourCardDescription}>
+            <div id={descriptionId} className={expanded || editable ? undefined : styles.tourCardDesc} {...edit("cardPreview.description", "html")}>
+              {preview?.description || tour.formattedCopy?.shortDescription
+                ? <RichContent html={(preview?.description || tour.formattedCopy?.shortDescription)!} />
+                : <p>{tour.shortDescription}</p>}
             </div>
-          ) : (
-            <p className={styles.tourCardDesc} {...edit("cardPreview.description", "html")}>{tour.shortDescription}</p>
-          )}
-          <details className={styles.tourCardItinerary} open={editable || undefined}>
-            <summary className="underline">
-              <TourEditableText tour={tour} path="cardPreview.itineraryLabel" text={preview?.itineraryLabel || "Itinerario completo"} editable={editable} />
-            </summary>
-            <div {...edit("cardPreview.itinerary", "html")}>{preview?.itinerary ? (
-              <RichContent html={preview.itinerary} />
-            ) : tour.highlights.length ? (
-              <ul className="mt-2 list-disc pl-5">
-                {tour.highlights.map((stop, index) => (
-                  <li key={index}>
-                    {tour.formattedCopy?.highlights?.[index] ? (
-                      <RichContent
-                        html={tour.formattedCopy.highlights[index]!}
-                      />
-                    ) : (
-                      stop
-                    )}
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="mt-2 whitespace-pre-wrap">{tour.description}</p>
-            )}
-            </div>
-          </details>
-          <details className={styles.tourCardPrices}>
-            <summary><TourEditableText tour={tour} path="cardPreview.pricesLabel" text={preview?.pricesLabel || "Prezzi"} editable={editable} /></summary>
-            <TourFacts tour={tour} section="prices" />
-          </details>
+            {!editable && <button type="button" className={styles.tourCardDescriptionToggle} aria-expanded={expanded} aria-controls={descriptionId}
+              aria-label={expanded ? "Riduci descrizione" : "Espandi descrizione"} onClick={() => setExpanded((open) => !open)}>
+              {expanded ? <Minus size={16} /> : <Plus size={16} />}
+            </button>}
+          </div>
           <ul className={styles.tourCardMeta}>
-            {preview?.facts ? (
-              preview.facts.map((fact, index) => (fact || editable) && (
-                <li className={styles.tourCardCustomFact} key={index} {...edit(`cardPreview.facts.${index}`, "html")}>
-                  <RichContent html={fact || "Lorem ipsum"} />
-                </li>
-              ))
-            ) : (
-              <>
-                <li>
-                  <Clock size={20} aria-hidden />{" "}
-                  <TourEditableText tour={tour} path="durationLabel" text={tour.durationLabel || minutesToLabel(tour.durationMinutes)} editable={editable} />
-                </li>
-                <li>
-                  <Languages size={20} aria-hidden /> {tour.language}
-                </li>
-                <li>
-                  <MapPin size={20} aria-hidden /> {tour.meetingPoint}
-                </li>
-              </>
+            {tour.operatingDays && <li><CalendarDays size={18} aria-hidden /><span>{tour.operatingDays}</span></li>}
+            {tour.departureTime && (
+              <li><Clock size={18} aria-hidden /><span>{tour.departureTime}
+                {tour.arrivalMinutes ? ` · Presentarsi ${tour.arrivalMinutes} minuti prima` : ""}
+              </span></li>
             )}
-            <li className={styles.tourCardIntensity}>
-              <span>Intensità · {intensityLabel}</span>
-              <span
-                className="flex gap-1"
-                role="img"
-                aria-label={`${intensity} su 5`}
-              >
+            <li><Timer size={18} aria-hidden /><TourEditableText tour={tour} path="durationLabel" text={tour.durationLabel || minutesToLabel(tour.durationMinutes)} editable={editable} /></li>
+            <li><Languages size={18} aria-hidden /><span>Include: guida in {tour.language.toLocaleLowerCase("it")}</span></li>
+            <li>
+              <Footprints size={18} aria-hidden /><span>Intensità · {intensityLabel}</span>
+              <span className={styles.tourCardIntensityDots} aria-label={`${intensity} su 5`} role="img">
                 {Array.from({ length: 5 }, (_, index) => (
                   <Footprints
                     key={index}
-                    size={18}
+                    size={12}
                     aria-hidden
-                    className={
-                      index < intensity
-                        ? styles.intensityActive
-                        : styles.intensityInactive
-                    }
+                    className={index < intensity ? styles.intensityActive : styles.intensityInactive}
                   />
                 ))}
               </span>
             </li>
-            {tour.operatingDays ? (
-              <li>
-                <strong>Giorni</strong> · {tour.operatingDays}
-              </li>
-            ) : null}
-            {tour.departureTime ? (
-              <li>
-                <strong>Orario</strong> · {tour.departureTime}
-                {tour.arrivalMinutes !== undefined
-                  ? ` · Presentarsi ${tour.arrivalMinutes} minuti prima`
-                  : ""}
-              </li>
-            ) : null}
-            {tour.guide?.trim() || editable ? (
-              <li>
-                <strong>Guida</strong> ·{" "}
-                <TourEditableText tour={tour} path="guide" text={tour.guide?.trim() || "Nome guida"} editable={editable} />
-              </li>
-            ) : null}
+            <li><MapPin size={18} aria-hidden /><span>{tour.meetingPoint}</span></li>
           </ul>
+          <details className={styles.tourCardPrices}>
+            <summary><TourEditableText tour={tour} path="cardPreview.pricesLabel" text={preview?.pricesLabel || "Prezzi"} editable={editable} /></summary>
+            <TourFacts tour={tour} section="prices" />
+          </details>
           <div className={styles.tourCardFooter}>
             <div className="flex items-center justify-between gap-3">
               <span

@@ -1,4 +1,5 @@
 "use client";
+import { bookingTourCode } from "@/lib/tour-code";
 // import { RichTextEditor } from "./RichTextEditor";
 // import { InlineRichField } from "./InlineRichField";
 import { useState, type ReactNode } from "react";
@@ -213,6 +214,12 @@ export function TourSettingsEditor({
               />
             </div> */}
             {field("slug", "Indirizzo pagina (slug)")}
+            <label>
+              Sigla prenotazioni (due lettere)
+              <input className="text-input" maxLength={2} pattern="[A-Z]{2}" value={t.bookingCode ?? ""}
+                placeholder={bookingTourCode(t)}
+                onChange={(event) => change("bookingCode", event.target.value.toUpperCase().replace(/[^A-Z]/g, "") || undefined)} />
+            </label>
             {/* {field("guide", "Guida in card")} */}
             <label data-tour-setting="category">
               Categoria *

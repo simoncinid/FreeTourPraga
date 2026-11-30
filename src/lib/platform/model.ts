@@ -11,6 +11,13 @@ export type CatalogTour = Tour & {
 };
 export type Reservation = {
   currency?: "EUR" | "CZK";
+  discountEligible?: boolean;
+  minimumContributionCents?: number;
+  paidCents?: number;
+  paidVia?: "paid_office" | "paid_link";
+  whatsappHold?: boolean;
+  manualTotalCents?: number;
+  presence?: "present" | "no_show";
   categorySnapshot?: {
     id: string;
     label: string;
@@ -31,6 +38,7 @@ export type Reservation = {
   infants: number;
   policy?: {
     cancellationHours: number;
+    refundBands?: Tour["refundBands"];
     lateRefundPercent: number;
     cancellationClause: string;
   };
@@ -48,6 +56,9 @@ export type Reservation = {
     | "pending"
     | "contacted"
     | "paid"
+    | "paid_office"
+    | "paid_link"
+    | "partially_paid"
     | "refunded"
     | "not_required"
     | "failed";
@@ -82,6 +93,7 @@ export type Order = {
   id: string;
   key: string;
   fingerprint: string;
+  discountRules?: { minimumTours: number; multiTourPercent: number };
   pnrs: string[];
   token: string;
   totalCents: number;
@@ -103,6 +115,7 @@ export type Job = {
   calendar?: string;
   bcc?: string;
   replyTo?: string;
+  from?: string;
   orderId?: string;
   amount?: number;
   status: "queued" | "running" | "sent" | "failed";
@@ -112,18 +125,24 @@ export type Job = {
   error?: string;
   providerId?: string;
 };
-export type EmailKindTemplate = {
+export type EmailRouting = { from?: string; recipients?: string[] };
+export type EmailKindTemplate = EmailRouting & {
   subject: string;
   text: string;
   html: string;
 };
 export type EmailTemplates = {
+  received: EmailKindTemplate;
   confirmed: EmailKindTemplate;
   modified: EmailKindTemplate;
   cancelled: EmailKindTemplate;
   expired: EmailKindTemplate;
   refunded: EmailKindTemplate;
-  admin: { subject: string; text: string };
+  admin: EmailRouting & { subject: string; text: string };
+  adminCancelled: EmailKindTemplate;
+  inquiry: EmailKindTemplate;
+  lowSeats: EmailKindTemplate;
+  manualRefund: EmailKindTemplate;
 };
 export type Affiliate = {
   code: string;
@@ -162,6 +181,7 @@ export type Settings = {
   retentionDays: number;
   emailFooter: string;
   emailTemplates: EmailTemplates;
+  emailTemplatesVersion?: 1;
   lastMinuteEnabled: boolean;
   /** Finestra (ore prima della partenza) in cui vale il listino last-minute. */
   lastMinuteHours: number;
@@ -204,6 +224,7 @@ export type PlatformState = {
   siteContent?: SiteContent;
   tours: CatalogTour[];
   bookings: Reservation[];
+  bookingSequence?: number;
   orders: Order[];
   jobs: Job[];
   affiliates: Affiliate[];

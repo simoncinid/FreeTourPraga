@@ -3,7 +3,7 @@ import { paymentMethodsFor } from "../tour-payments";
 import { tourHeadlinePrice } from "../participant-pricing";
 import { applyCalendarRule, orderedCalendarRules } from "./calendar-rules";
 import type { CatalogTour, PlatformState } from "./model";
-import { pragueInstant, pragueLocal } from "./time";
+import { pragueInstant, pragueLocal, weekdays } from "./time";
 
 export function isClosed(
   state: Pick<PlatformState, "closedDates">,
@@ -11,16 +11,19 @@ export function isClosed(
 ) {
   return (state.closedDates ?? []).includes(pragueLocal(startsAt).slice(0, 10));
 }
-export function onBaseSchedule(tour: CatalogTour, date: string, time: string) {
-  const schedule = tour.schedule;
-  if (!schedule?.enabled) return false;
+export function weeklySchedules(tour: Pick<CatalogTour, "weeklySchedules" | "schedule">) {
+  return tour.weeklySchedules ?? (tour.schedule?.enabled ? [tour.schedule] : []);
+}
+
+export function baseScheduleCapacity(tour: CatalogTour, date: string, time: string) {
   const day = new Date(`${date}T12:00:00Z`).getUTCDay();
-  return (
-    date >= schedule.from &&
-    date <= schedule.to &&
-    schedule.weekdays.includes(day) &&
-    schedule.times.includes(time)
-  );
+  return weeklySchedules(tour).findLast((rule) =>
+    date >= rule.from && date <= rule.to && rule.weekdays.includes(day) && rule.times.includes(time)
+  )?.capacity;
+}
+
+export function onBaseSchedule(tour: CatalogTour, date: string, time: string) {
+  return baseScheduleCapacity(tour, date, time) !== undefined;
 }
 function isLegacyTourClosed(tour: CatalogTour, startsAt: string) {
   const local = pragueLocal(startsAt);
@@ -56,54 +59,45 @@ export function generateScheduledSlots(
 ) {
   for (const slot of tour.slots)
     if (isLegacyTourClosed(tour, slot.startsAt)) slot.closed = true;
-  const schedule = tour.schedule;
-  if (!schedule?.enabled) {
+  const schedules = weeklySchedules(tour);
+  if (!schedules.length) {
     for (const rule of orderedCalendarRules(tour.calendarRules))
       applyCalendarRule(tour, rule);
     return;
   }
   const today = pragueLocal(new Date(now).toISOString()).slice(0, 10);
-  const start = schedule.from > today ? schedule.from : today;
-  const cursor = new Date(`${start}T12:00:00Z`);
-  const existing = new Map(tour.slots.map((slot) => [slot.id, slot]));
+  const byId = new Map(tour.slots.map((slot) => [slot.id, slot]));
   const byStart = new Map(tour.slots.map((slot) => [slot.startsAt, slot]));
-  for (
-    let offset = 0;
-    offset < 366;
-    offset++, cursor.setUTCDate(cursor.getUTCDate() + 1)
-  ) {
-    const date = cursor.toISOString().slice(0, 10);
-    if (date > schedule.to) break;
-    if (!schedule.weekdays.includes(cursor.getUTCDay())) continue;
-    for (const time of schedule.times) {
-      const id = `schedule:${tour.id}:${date}:${time}`;
-      let startsAt: string;
-      try {
-        startsAt = pragueInstant(`${date}T${time}`);
-      } catch {
-        continue;
+  for (const schedule of schedules) {
+    const start = schedule.from > today ? schedule.from : today;
+    const cursor = new Date(`${start}T12:00:00Z`);
+    for (let offset = 0; offset <= 366; offset++, cursor.setUTCDate(cursor.getUTCDate() + 1)) {
+      const date = cursor.toISOString().slice(0, 10);
+      if (date > schedule.to) break;
+      if (!schedule.weekdays.includes(cursor.getUTCDay())) continue;
+      for (const time of schedule.times) {
+        const id = `schedule:${tour.id}:${date}:${time}`;
+        let startsAt: string;
+        try {
+          startsAt = pragueInstant(`${date}T${time}`);
+        } catch {
+          continue;
+        }
+        const durationEnd = new Date(Date.parse(startsAt) + tour.durationMinutes * 60000).toISOString();
+        const previous = byId.get(id) ?? byStart.get(startsAt);
+        if (previous) {
+          const capacity = tour.weeklySchedules && previous.id.startsWith("schedule:")
+            ? schedule.capacity
+            : previous.capacity;
+          previous.capacity = Math.max(previous.reserved, capacity);
+          if (!previous.reserved && !bookedSlots?.has(previous.id)) previous.endsAt = durationEnd;
+          continue;
+        }
+        const slot = { id, tourId: tour.id, startsAt, endsAt: durationEnd, capacity: schedule.capacity, reserved: 0 };
+        tour.slots.push(slot);
+        byId.set(id, slot);
+        byStart.set(startsAt, slot);
       }
-      const previous = existing.get(id) ?? byStart.get(startsAt);
-      if (previous) {
-        // Existing inventory may contain manual closures/capacity overrides.
-        // Only a saved explicit opening rule may reopen it.
-        previous.capacity = Math.max(previous.reserved, previous.capacity);
-        if (!previous.reserved && !bookedSlots?.has(previous.id))
-          previous.endsAt = new Date(
-            Date.parse(startsAt) + tour.durationMinutes * 60000,
-          ).toISOString();
-        continue;
-      }
-      tour.slots.push({
-        id,
-        tourId: tour.id,
-        startsAt,
-        endsAt: new Date(
-          Date.parse(startsAt) + tour.durationMinutes * 60000,
-        ).toISOString(),
-        capacity: schedule.capacity,
-        reserved: 0,
-      });
     }
   }
   for (const rule of orderedCalendarRules(tour.calendarRules))
@@ -118,6 +112,7 @@ export function publicTour(state: PlatformState, tour: CatalogTour) {
   delete visible.paymentInstructions;
   delete visible.calendarLog;
   delete visible.calendarRules;
+  delete visible.bookingCode;
   return {
     ...visible,
     paymentMethods: paymentMethodsFor(tour),
@@ -133,7 +128,7 @@ export function publicTour(state: PlatformState, tour: CatalogTour) {
     isFreeTour: price.isFree,
     priceLabel: price.showFrom ? "" : price.text,
     cancellationHours:
-      tour.cancellationHours ?? state.settings.cancellationHours,
+      tour.refundBands?.fullHours ?? tour.cancellationHours ?? state.settings.cancellationHours,
     lateRefundPercent:
       tour.lateRefundPercent ?? state.settings.lateRefundPercent,
     cancellationClause: resolveCancellationClause(tour, state.settings),
@@ -170,7 +165,7 @@ export function scheduleSummary(
   );
   if (
     !tour.slots.length &&
-    !tour.schedule?.enabled &&
+    !weeklySchedules(tour).length &&
     !tour.calendarRules?.length
   )
     return {};
@@ -183,23 +178,14 @@ export function scheduleSummary(
       ),
     ),
   ];
-  const names = [
-    "Domenica",
-    "Lunedì",
-    "Martedì",
-    "Mercoledì",
-    "Giovedì",
-    "Venerdì",
-    "Sabato",
-  ];
   return {
     operatingDays:
       days.length === 7
         ? "Tutti i giorni"
         : days.length
-          ? [1, 2, 3, 4, 5, 6, 0]
-              .filter((d) => days.includes(d))
-              .map((d) => names[d])
+          ? weekdays
+              .filter(({ day }) => days.includes(day))
+              .map(({ label }) => label)
               .join(", ")
           : "Nessuna partenza disponibile",
     departureTime: [

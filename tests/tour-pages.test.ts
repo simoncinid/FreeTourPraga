@@ -57,7 +57,7 @@ test("the eight tour records migrate once and keep committed departures and book
   const inside = state.tours.find(
     ({ slug }) => slug === "interni-castello-praga",
   )!;
-  assert.match(bookingDeadlineNote(inside), /24 ore.*12 ore/);
+  assert.match(bookingDeadlineNote(inside), /fino a 12 ore/);
   assert.equal(
     inside.priceCategories?.find(({ id }) => id === "infants")?.maxAge,
     6,

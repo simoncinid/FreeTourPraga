@@ -146,6 +146,7 @@ export function AdminTourList({
   update: (body: unknown, method: "PATCH" | "DELETE") => Promise<unknown>;
 }) {
   const [query, setQuery] = useState("");
+  const [publication, setPublication] = useState("");
   const [page, setPage] = useState(0);
   const [pageSize, setPageSize] = useState(12);
   const [mobile, setMobile] = useState(false);
@@ -166,10 +167,11 @@ export function AdminTourList({
   const filtered = tours.filter(
     (t) =>
       !t.archivedAt &&
+      (!publication || t.published === (publication === "published")) &&
       `${t.title} ${t.category} ${t.slug}`
         .toLocaleLowerCase("it")
         .includes(query.toLocaleLowerCase("it")),
-  );
+  ).sort((a, b) => Number(b.published) - Number(a.published));
 
   useEffect(() => {
     const mq = window.matchMedia("(max-width: 700px)");
@@ -257,6 +259,14 @@ export function AdminTourList({
               setPage(0);
             }}
           />
+        </label>
+        <label className="tour-publication-filter">
+          Stato
+          <select className="text-input" value={publication} onChange={(event) => { setPublication(event.target.value); setPage(0); }}>
+            <option value="">Tutti</option>
+            <option value="published">Pubblicato</option>
+            <option value="draft">Bozza</option>
+          </select>
         </label>
       </div>
       <div className="tour-directory-mobile">

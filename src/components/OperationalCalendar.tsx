@@ -20,7 +20,7 @@ import {
 } from "lucide-react";
 import { parseCalendarTimes } from "@/lib/platform/calendar-times";
 import type { CatalogTour } from "@/lib/platform/model";
-import { pragueLocal } from "@/lib/platform/time";
+import { weekdays, pragueLocal } from "@/lib/platform/time";
 import {
   inferredTourCode,
   tourCodeSort,
@@ -55,7 +55,6 @@ const MONTH_SHORT = [
   "Nov",
   "Dic",
 ];
-const WEEKDAYS = ["Dom", "Lun", "Mar", "Mer", "Gio", "Ven", "Sab"];
 const RULE_ACTIONS = {
   close: "Chiudi",
   open: "Apri o aggiungi orari",
@@ -175,7 +174,7 @@ export function OperationalCalendar({
   const [mark, setMark] = useState<{ from: string; to: string } | null>(null);
   const [from, setFrom] = useState(today);
   const [to, setTo] = useState(monthBounds(today.slice(0, 7)).to);
-  const [days, setDays] = useState<number[]>([0, 1, 2, 3, 4, 5, 6]);
+  const [days, setDays] = useState<number[]>([1, 2, 3, 4, 5, 6, 0]);
   const [bulkTimes, setBulkTimes] = useState("");
   const [bulkAction, setBulkAction] = useState("close");
   const [bulkCapacity, setBulkCapacity] = useState(25);
@@ -340,7 +339,7 @@ export function OperationalCalendar({
       return;
     }
     try {
-      const result = (await save({ tourIds: ids, weekdays: [0, 1, 2, 3, 4, 5, 6], times: [], ...body })) as {
+      const result = (await save({ tourIds: ids, weekdays: [1, 2, 3, 4, 5, 6, 0], times: [], ...body })) as {
         warnings?: string[];
       } | null;
       setMessage(result?.warnings?.filter(Boolean).join(" ") || "Calendario aggiornato. Le prenotazioni esistenti sono conservate.");
@@ -1001,7 +1000,7 @@ export function OperationalCalendar({
             <fieldset className="calendar-program-days">
               <legend>Giorni della settimana</legend>
               <div className="calendar-weekdays">
-                {WEEKDAYS.map((label, index) => (
+                {weekdays.map(({ day: index, short: label }) => (
                   <label key={label}>
                     <input
                       type="checkbox"

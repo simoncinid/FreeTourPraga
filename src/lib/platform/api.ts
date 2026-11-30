@@ -1,3 +1,4 @@
+import { formatMoney } from "../format";
 import { applyVisualPatches, visualPatchSchema } from "./visual-content";
 import { jsonEqual } from "../json-equal";
 import {
@@ -74,11 +75,13 @@ import {
   generateScheduledSlots,
   isClosed,
   isTourClosed,
-  onBaseSchedule,
+  baseScheduleCapacity,
+  weeklySchedules,
   publicTour,
 } from "./scheduling";
-import { isFreeTour, tourPrices } from "../tour-rules";
-import { normalizeSettings } from "./email-templates";
+import { amountPaid, bookingLabels, bookingState, fullyPaid, paymentLabels, paymentState } from "./booking-states";
+import { updateReservationPricing } from "./booking-pricing";
+import { normalizeSettings, renderEmailTemplate } from "./email-templates";
 import { pragueLocal } from "./time";
 
 function departureLines(
@@ -292,14 +295,18 @@ export async function platformApi(request: Request, path: string[]) {
           status: "new",
         };
         s.inquiries.push(inquiry);
+        const template = s.settings.emailTemplates.inquiry;
+        const vars = { nome: body.name, email: body.email, telefono: body.phone || "", messaggio: body.message, tipo: body.type };
+        const htmlVars = Object.fromEntries(Object.entries(vars).map(([key, value]) => [key, value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("\n", "<br>")]));
         enqueue(s, {
           key: `inquiry:${inquiry.id}`,
           type: "email",
-          to:
-            process.env.ADMIN_EMAIL || siteContent(s.siteContent).globals.email,
+          to: template.recipients?.join(",") || process.env.ADMIN_EMAIL || siteContent(s.siteContent).globals.email,
+          from: template.from,
           replyTo: body.email,
-          subject: `Richiesta ${body.type}`,
-          text: `${body.name}\n${body.email}\n${body.phone || ""}\n${body.message}`,
+          subject: renderEmailTemplate(template.subject, vars),
+          text: renderEmailTemplate(template.text, vars),
+          html: renderEmailTemplate(template.html, htmlVars),
           runAt: new Date().toISOString(),
         });
       });
@@ -399,7 +406,11 @@ export async function platformApi(request: Request, path: string[]) {
             "Tour",
             "Partenza",
             "Partecipanti",
+            "Costo",
+            "Sconto",
+            "Prezzo manuale",
             "Totale",
+            "Pagato",
             "Valuta",
             "Stato",
             "Pagamento",
@@ -413,10 +424,14 @@ export async function platformApi(request: Request, path: string[]) {
             b.tourSlug,
             b.slotId,
             b.totalGuests,
-            (b.totalCents / 100).toFixed(2),
+            Math.round(b.subtotalCents / 100),
+            Math.round(b.discountCents / 100),
+            b.manualTotalCents === undefined ? "" : Math.round(b.manualTotalCents / 100),
+            Math.round(b.totalCents / 100),
+            Math.round(amountPaid(b) / 100),
             b.currency ?? "EUR",
-            b.status,
-            b.paymentStatus,
+            bookingLabels[bookingState(b.status)],
+            paymentLabels[paymentState(b)],
             b.source,
             b.affiliateCode,
           ]),
@@ -524,7 +539,10 @@ export async function platformApi(request: Request, path: string[]) {
               .string()
               .regex(/^\+[1-9]\d{6,14}$/)
               .optional(),
-            adults: z.number().int().min(1).max(100).optional(),
+            adults: z.number().int().min(0).max(10000).optional(),
+            quantities: z.record(z.string(), z.number().int().min(0).max(10000)).optional(),
+            manualTotalCents: z.number().int().min(0).max(100000000).nullable().optional(),
+            paidCents: z.number().int().min(0).max(100000000).optional(),
             children: z.number().int().min(0).max(100).optional(),
             infants: z.number().int().min(0).max(100).optional(),
             action: z.enum([
@@ -541,10 +559,11 @@ export async function platformApi(request: Request, path: string[]) {
             notes: z.string().max(2000).optional(),
             notesHtml: z.string().max(16000).transform(sanitizeRichText).optional(),
             status: z
-              .enum(["confirmed", "present", "no_show", "awaiting_payment"])
+              .enum(["pending", "confirmed", "present", "no_show", "awaiting_payment"])
               .optional(),
+            presence: z.enum(["present", "no_show"]).nullable().optional(),
             paymentStatus: z
-              .enum(["paid", "pending", "contacted", "not_required"])
+              .enum(["paid", "pending", "contacted", "not_required", "paid_office", "paid_link", "partially_paid"])
               .optional(),
             notify: z.boolean().default(false),
           })
@@ -570,6 +589,7 @@ export async function platformApi(request: Request, path: string[]) {
               );
               for (const b of held) {
                 b.status = "awaiting_payment";
+                b.whatsappHold = false;
                 audit(s, user.email, "booking.awaiting-payment", b.pnr);
               }
               return { ok: true };
@@ -582,7 +602,7 @@ export async function platformApi(request: Request, path: string[]) {
             if (
               booking?.paymentMethod !== "whatsapp" ||
               (!["pending", "awaiting_payment"].includes(booking.status) &&
-                booking.paymentStatus !== "paid")
+                !fullyPaid(booking))
             )
               throw new HttpError(409, "Prenotazione non più in attesa di pagamento");
             const pending = s.bookings.filter((b) =>
@@ -591,8 +611,11 @@ export async function platformApi(request: Request, path: string[]) {
               b.paymentMethod === "whatsapp",
             );
             for (const b of pending) {
-              b.paymentStatus = "paid";
+              b.paymentStatus = "paid_link";
+              b.paidVia = "paid_link";
+              b.paidCents = b.totalCents;
               b.status = "confirmed";
+              b.whatsappHold = false;
               notification(s, b, "Confermata");
               audit(s, user.email, "booking.payment-recorded", b.pnr);
             }
@@ -616,7 +639,6 @@ export async function platformApi(request: Request, path: string[]) {
               throw new HttpError(409, "Nessun rimborso manuale da registrare");
             if (b.refundStatus === "succeeded") return;
             b.refundStatus = "succeeded";
-            b.paymentStatus = "refunded";
             notification(s, b, "Rimborso effettuato");
             audit(s, user.email, "refund.manual-recorded", b.pnr);
           });
@@ -640,94 +662,8 @@ export async function platformApi(request: Request, path: string[]) {
             if (!b) throw new HttpError(404, "Prenotazione non trovata");
             if (b.status === "cancelled")
               throw new HttpError(409, "Prenotazione cancellata");
-            if (
-              b.categorySnapshot &&
-              [body.adults, body.children, body.infants].some(
-                (v) => v !== undefined,
-              )
-            )
-              throw new HttpError(
-                409,
-                "Per cambiare categorie di una prenotazione esistente crea una sostituzione concordata con il cliente",
-              );
-            const nextAdults = body.adults ?? b.adults,
-              nextChildren = body.children ?? b.children,
-              nextInfants = body.infants ?? b.infants;
-            const changed =
-              nextAdults !== b.adults ||
-              nextChildren !== b.children ||
-              nextInfants !== b.infants;
-            if (changed) {
-              if (
-                !["cash", "bank_transfer", "whatsapp"].includes(b.paymentMethod) ||
-                b.paymentStatus === "paid"
-              )
-                throw new HttpError(
-                  409,
-                  "Per cambiare i partecipanti di prenotazioni già pagate o OTA, gestisci prima l’adeguamento con il cliente e il provider.",
-                );
-              const { tour, slot } = slotFor(s, b);
-              const guests = nextAdults + nextChildren + nextInfants;
-              const delta = guests - b.totalGuests;
-              if (
-                guests > tour.maxGuests ||
-                (delta > 0 &&
-                  (slot.closed ||
-                    isClosed(s, slot.startsAt) ||
-                    isTourClosed(tour, slot.startsAt)))
-              )
-                throw new HttpError(
-                  409,
-                  "Limite partecipanti superato o giornata chiusa",
-                );
-              if (delta > slot.capacity - slot.reserved)
-                throw new HttpError(409, "Posti insufficienti");
-              const rate = b.subtotalCents
-                ? b.discountCents / b.subtotalCents
-                : 0;
-              const commission = b.totalCents
-                ? b.commissionCents / b.totalCents
-                : 0;
-              const originallyFree =
-                b.bookingNote !== undefined
-                  ? Boolean(b.bookingNote)
-                  : isFreeTour(tour);
-              const units = originallyFree
-                ? tourPrices({ ...tour, isFreeTour: true }, guests)
-                : {
-                    adult: b.unitAdultCents ?? tour.basePriceCents,
-                    child: b.unitChildCents ?? tour.childPriceCents,
-                    infant: b.unitInfantCents ?? tour.infantPriceCents,
-                    fixedGroup: false,
-                  };
-              b.unitAdultCents = units.adult;
-              b.unitChildCents = units.child;
-              b.unitInfantCents = units.infant;
-              b.subtotalCents =
-                nextAdults * units.adult +
-                nextChildren * units.child +
-                nextInfants * units.infant;
-              b.discountCents = units.fixedGroup
-                ? 0
-                : Math.round(b.subtotalCents * rate);
-              b.totalCents = b.subtotalCents - b.discountCents;
-              b.commissionCents = b.commissionRuleSnapshot
-                ? Math.round(
-                    b.commissionRuleSnapshot.mode === "fixed"
-                      ? b.commissionRuleSnapshot.value * guests
-                      : (b.totalCents * b.commissionRuleSnapshot.value) / 100,
-                  )
-                : Math.round(b.totalCents * commission);
-              slot.reserved += delta;
-              b.adults = nextAdults;
-              b.children = nextChildren;
-              b.infants = nextInfants;
-              b.totalGuests = guests;
-              const order = s.orders.find((o) => o.id === b.orderId)!;
-              order.totalCents = s.bookings
-                .filter((x) => x.orderId === order.id)
-                .reduce((n, x) => n + x.totalCents, 0);
-            }
+            const before = `${bookingLabels[bookingState(b.status)]} / ${paymentLabels[paymentState(b)]} · ${b.totalGuests} partecipanti · ${formatMoney(b.totalCents, b.currency)}`;
+            updateReservationPricing(s, b, body);
             const contactChanged =
               (body.email && body.email.toLowerCase() !== b.email) ||
               (body.name && body.name !== b.name);
@@ -736,6 +672,7 @@ export async function platformApi(request: Request, path: string[]) {
                 (j) =>
                   j.bookingPnr === b.pnr &&
                   j.type === "email" &&
+                  j.key.startsWith(`email:${b.pnr}:`) &&
                   j.status === "queued",
               )) {
                 job.status = "failed";
@@ -750,37 +687,45 @@ export async function platformApi(request: Request, path: string[]) {
               b.notes = body.notes;
             }
             if (body.notesHtml !== undefined) b.notesHtml = body.notesHtml;
-            const whatsappHold =
-              ["pending", "awaiting_payment"].includes(b.status) &&
-              b.paymentMethod === "whatsapp";
-            if (
-              whatsappHold &&
-              body.status &&
-              body.status !== "awaiting_payment"
-            )
-              throw new HttpError(
-                409,
-                "Registra il pagamento per confermare la prenotazione",
-              );
-            if (whatsappHold && body.paymentStatus === "not_required")
-              throw new HttpError(
-                409,
-                "Registra il pagamento per confermare la prenotazione",
-              );
-            const beforePayment = `${b.status} / ${b.paymentStatus}`;
-            if (body.status) b.status = body.status;
-            if (body.paymentStatus) b.paymentStatus = body.paymentStatus;
-            if (whatsappHold && b.paymentStatus === "paid") {
+            const previousStatus = bookingState(b.status);
+            if (b.status === "present" || b.status === "no_show") {
+              b.presence ??= b.status;
               b.status = "confirmed";
+            }
+            if (body.status === "present" || body.status === "no_show") {
+              b.presence = body.status;
+              b.status = "confirmed";
+            } else if (body.status && body.status !== previousStatus) {
+              b.status = body.status;
+              delete b.presence;
+            }
+            if (body.presence !== undefined && b.status === "confirmed") b.presence = body.presence ?? undefined;
+            if (b.status !== "pending" && b.paymentMethod === "whatsapp") b.whatsappHold = false;
+            if (body.paymentStatus) {
+              const payment = body.paymentStatus === "paid" ? "paid_link" : body.paymentStatus;
+              if (payment === "partially_paid" &&
+                  (!body.paidCents || body.paidCents >= b.totalCents))
+                throw new HttpError(400, "L’acconto deve essere maggiore di zero e inferiore al totale");
+              b.paymentStatus = payment;
+              if (payment === "paid_office" || payment === "paid_link") b.paidVia = payment;
+              b.paidCents = payment === "partially_paid"
+                ? body.paidCents
+                : payment === "paid_office" || payment === "paid_link"
+                  ? b.totalCents
+                  : 0;
+            }
+            if (b.status === "confirmed" && previousStatus !== "confirmed")
               notification(s, b, "Confermata");
-            } else if (body.notify && !whatsappHold)
+            else if (body.notify || (contactChanged && b.status === "confirmed"))
               notification(s, b, "Aggiornata");
+            else if (contactChanged)
+              notification(s, b, "Ricevuta");
             const slot = s.tours
               .find((tour) => tour.slug === b.tourSlug)
               ?.slots.find((item) => item.id === b.slotId);
             audit(s, user.email, "booking.update", b.pnr, {
-              before: beforePayment,
-              after: `${b.status} / ${b.paymentStatus}`,
+              before,
+              after: `${bookingLabels[bookingState(b.status)]} / ${paymentLabels[paymentState(b)]} · ${b.totalGuests} partecipanti · ${formatMoney(b.totalCents, b.currency)}`,
               tour: b.tourSlug,
               booking: b.pnr,
               when: slot ? pragueLocal(slot.startsAt).slice(0, 16) : undefined,
@@ -1235,7 +1180,9 @@ export async function platformApi(request: Request, path: string[]) {
               old?.highlightGalleries
             )
               input.highlightGalleries = old.highlightGalleries;
-            const scheduleChanged = !jsonEqual(old?.schedule, input.schedule);
+            const previousSchedules = old ? weeklySchedules(old) : [];
+            const nextSchedules = weeklySchedules(input);
+            const scheduleChanged = !jsonEqual(previousSchedules, nextSchedules);
             const at = new Date().toISOString();
             const calendarChanges: NonNullable<typeof input.calendarLog> = [];
             const oldClosures = new Map((old?.closures ?? []).map(({ date, times }) => [date, times]));
@@ -1245,7 +1192,7 @@ export async function platformApi(request: Request, path: string[]) {
                 calendarChanges.push({ at, actor: user.email, from: date, to: date });
             }
             if (scheduleChanged) {
-              const schedules = [old?.schedule, input.schedule].filter((schedule) => schedule?.enabled);
+              const schedules = [...previousSchedules, ...nextSchedules];
               const from = schedules.map((schedule) => schedule!.from).sort()[0];
               const to = schedules.map((schedule) => schedule!.to).sort().at(-1);
               if (from && to) calendarChanges.push({ at, actor: user.email, from, to });
@@ -1256,30 +1203,23 @@ export async function platformApi(request: Request, path: string[]) {
             if (scheduleChanged) {
               const now = Date.now();
               const bookedSlots = new Set(s.bookings.map((booking) => booking.slotId));
-              input.slots = input.slots.filter(
-                (slot) =>
-                  slot.id.startsWith("extra:") ||
-                  (!input.schedule?.enabled &&
-                    !slot.id.startsWith("schedule:")) ||
-                  bookedSlots.has(slot.id) ||
-                  slot.reserved > 0 ||
-                  Date.parse(slot.startsAt) <= now,
-              );
-              for (const slot of input.slots) {
-                if (
-                  Date.parse(slot.startsAt) <= now ||
-                  slot.id.startsWith("extra:") ||
-                  (!input.schedule?.enabled && !slot.id.startsWith("schedule:"))
-                )
-                  continue;
+              input.slots = input.slots.filter((slot) => {
+                if (slot.id.startsWith("extra:") || Date.parse(slot.startsAt) <= now) return true;
                 const local = pragueLocal(slot.startsAt);
-                if (onBaseSchedule(input, local.slice(0, 10), local.slice(11, 16))) {
+                const day = local.slice(0, 10), time = local.slice(11, 16);
+                const capacity = baseScheduleCapacity(input, day, time);
+                const wasRecurring = slot.id.startsWith("schedule:") || (old && baseScheduleCapacity(old, day, time) !== undefined);
+                if (!wasRecurring && capacity === undefined) return true;
+                if (capacity !== undefined) {
+                  slot.capacity = Math.max(slot.reserved, capacity);
                   slot.closed = false;
-                  slot.capacity = Math.max(slot.reserved, input.schedule!.capacity);
-                } else {
-                  slot.closed = true;
+                  delete slot.removed;
+                  return true;
                 }
-              }
+                if (!bookedSlots.has(slot.id) && !slot.reserved) return false;
+                slot.closed = true;
+                return true;
+              });
               generateScheduledSlots(input, now, bookedSlots);
             } else {
               generateScheduledSlots(input);
@@ -1300,7 +1240,7 @@ export async function platformApi(request: Request, path: string[]) {
       if (section === "settings" && method === "PUT") {
         const input = settingsSchema.parse(await jsonBody(request));
         await transaction((s) => {
-          s.settings = normalizeSettings(input);
+          s.settings = normalizeSettings({ ...input, emailTemplatesVersion: 1 });
           audit(s, user.email, "settings.save", "commercial");
         });
         return ok({ ok: true });
@@ -1363,7 +1303,7 @@ export async function platformApi(request: Request, path: string[]) {
               b.affiliateCode === code &&
               commissionMatured(s, b) &&
               !b.commissionPaid &&
-              (b.paymentStatus === "paid" || b.paymentMethod === "cash"),
+              (fullyPaid(b) || b.paymentMethod === "cash"),
           ))
             b.commissionPaid = true;
           audit(s, user.email, "commissions.paid", code);

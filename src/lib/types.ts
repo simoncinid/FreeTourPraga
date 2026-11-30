@@ -26,6 +26,7 @@ export type PriceCategory = {
   label: string;
   priceCents: number;
   estimatedEuroCents?: number;
+  displayFree?: boolean;
   minAge?: number;
   maxAge?: number;
   description?: string;
@@ -175,6 +176,7 @@ export type Tour = {
   closures?: { date: string; times: string[] }[];
   walkingLabel?: string;
   cancellationHours?: number;
+  refundBands?: { fullHours: number; halfHours: number; zeroHours: number };
   /** Clausola testo libero; vuota → usa la clausola globale. */
   cancellationClause?: string;
   bookingCutoffHours?: number;
@@ -196,6 +198,8 @@ export type Tour = {
   rating: number;
   reviewCount: number;
   language: string;
+  bookingCode?: string;
+  weeklySchedules?: Array<{ from: string; to: string; weekdays: number[]; times: string[]; capacity: number }>;
   /** Sigla operativa (FT, CM, …). Vuota = dedotta da titolo e slug. */
   code?: string;
   /** Nome della guida mostrato in card. Vuoto = riga Guida nascosta (la lingua è già in meta). */

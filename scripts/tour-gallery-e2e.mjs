@@ -102,97 +102,53 @@ try {
   });
   assert.equal(invalid.ok(), false);
 
-  // Exercise the actual admin controls: descriptions, ordering, removal, multiple uploads, save and reload.
+  // Edit and remove photos in the actual visual editor, then verify persistence.
   await page.goto(`${base}/admin/tour/${original.slug}`);
-  const adminConsent = page.getByRole("button", {
-    name: "Solo necessari",
-    exact: true,
-  });
-  if (await adminConsent.isVisible()) await adminConsent.click();
-  await page.getByRole("button", { name: "Galleria", exact: true }).click();
-  const editor = page.getByRole("region", {
-    name: "Galleria fotografica",
-    exact: true,
-  });
-  await editor.waitFor();
-  await editor
-    .getByRole("button", { name: "Modifica foto 1", exact: true })
-    .click();
-  await page
-    .getByLabel("Descrizione immagine (testo alternativo)", { exact: true })
+  const editor = page.frameLocator("iframe[title='Contenuto pubblico del tour modificabile']");
+  const editableThumbs = editor.getByRole("button", { name: /^Mostra foto/ });
+  await editableThumbs.nth(1).waitFor();
+  await editableThumbs.nth(1).locator("img").dblclick();
+  await page.getByLabel("Descrizione immagine (testo alternativo)", { exact: true })
     .fill("Descrizione salvata QA");
-  await page
-    .getByRole("button", { name: "Applica alla bozza", exact: true })
-    .click();
-  await editor
-    .getByRole("button", { name: "Sposta dopo foto 1", exact: true })
-    .click();
-  const saveButton = page.getByRole("button", {
-    name: "Salva tour e programmazione",
-    exact: true,
-  });
-  const descriptionResponse = await Promise.all([
-    page.waitForResponse(
-      (response) =>
-        response.url().includes("/api/platform/admin/tour") &&
-        response.request().method() === "PUT",
-    ),
-    saveButton.evaluate((button) => button.click()),
-  ]).then(([response]) => response);
-  assert.equal(descriptionResponse.status(), 200);
-  assert.equal(
-    descriptionResponse.request().postDataJSON().galleryImages[1].alt,
-    "Descrizione salvata QA",
-  );
-  await page.getByText("Operazione completata.", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "Sposta dopo", exact: true }).click();
+  // Reordering operates on the saved draft photo; reopen it and change the caption.
+  await editableThumbs.nth(2).locator("img").dblclick();
+  await page.getByLabel("Descrizione immagine (testo alternativo)", { exact: true })
+    .fill("Descrizione salvata QA");
+  await page.getByRole("button", { name: "Applica alla bozza", exact: true }).click();
+  const saveButton = page.getByRole("button", { name: "Salva tour e programmazione", exact: true });
+  const saveInEditor = async () => {
+    const [response] = await Promise.all([
+      page.waitForResponse((response) => response.url().endsWith("/api/platform/admin/tour") && response.request().method() === "PUT"),
+      saveButton.evaluate((button) => button.click()),
+    ]);
+    assert.equal(response.status(), 200);
+    await page.getByText("Operazione completata.", { exact: true }).waitFor();
+  };
+  await saveInEditor();
   assert.equal((await stored()).galleryImages[1].alt, "Descrizione salvata QA");
   await page.reload();
-  if (await adminConsent.isVisible()) await adminConsent.click();
-  await page.getByRole("button", { name: "Galleria", exact: true }).click();
-  await editor
-    .getByRole("button", { name: "Modifica foto 2", exact: true })
-    .click();
-  assert.equal(
-    await page
-      .getByLabel("Descrizione immagine (testo alternativo)", { exact: true })
-      .inputValue(),
-    "Descrizione salvata QA",
-  );
+  await editableThumbs.nth(2).locator("img").dblclick();
+  assert.equal(await page.getByLabel("Descrizione immagine (testo alternativo)").inputValue(), "Descrizione salvata QA");
   await page.getByRole("button", { name: "Annulla", exact: true }).click();
-  await editor
-    .getByRole("button", { name: "Rimuovi foto 1", exact: true })
-    .click();
+  await editor.getByRole("button", { name: "Rimuovi foto 2", exact: true }).click();
+  assert.equal(await editableThumbs.count(), 2);
   const uploadBuffer = await sharp({
     create: { width: 160, height: 120, channels: 3, background: "#207a51" },
-  })
-    .png()
-    .toBuffer();
-  await editor.locator('input[type="file"]').setInputFiles([
-    { name: "galleria-uno.png", mimeType: "image/png", buffer: uploadBuffer },
-    { name: "galleria-due.png", mimeType: "image/png", buffer: uploadBuffer },
-  ]);
-  await page
-    .getByRole("status")
-    .filter({ hasText: "2 foto caricate" })
-    .waitFor();
-  const savedUploads = await Promise.all([
-    page.waitForResponse(
-      (response) =>
-        response.url().includes("/api/platform/admin/tour") &&
-        response.request().method() === "PUT",
-    ),
-    saveButton.evaluate((button) => button.click()),
-  ]).then(([response]) => response);
-  assert.equal(savedUploads.status(), 200);
-  await page.getByText("Operazione completata.", { exact: true }).waitFor();
+  }).png().toBuffer();
+  for (const name of ["galleria-uno.png", "galleria-due.png"]) {
+    await page.getByRole("button", { name: "Aggiungi foto alla galleria" }).click();
+    const dialog = page.locator("dialog.tour-edit-dialog");
+    await dialog.locator('input[type="file"]').setInputFiles({ name, mimeType: "image/png", buffer: uploadBuffer });
+    await dialog.getByRole("button", { name: "Applica alla bozza" }).click();
+  }
+  await saveInEditor();
   assert.equal((await stored()).galleryImages.length, 3);
-  uploaded.push(
-    ...(await stored()).galleryImages.slice(1).map((photo) => photo.url),
-  );
+  uploaded.push(...(await stored()).galleryImages.slice(1).map((photo) => photo.url));
 
   await save({
     ...original,
-    galleryImages: [...original.galleryImages, ...galleryImages],
+    galleryImages: [...(original.galleryImages ?? []), ...galleryImages],
   });
   await page.goto(`${base}/tour/${original.slug}`);
   await thumbs.first().press("End");

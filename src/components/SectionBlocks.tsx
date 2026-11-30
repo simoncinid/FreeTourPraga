@@ -1,16 +1,19 @@
 import { cms, type ContentBinding } from "@/lib/visual-content";
 import { RichInline } from "./RichInline";
 import { RichContent } from "./RichContent";
+import { X } from "lucide-react";
 import Image from "next/image";
 import type { ContentSectionBlock } from "@/lib/types";
 export function SectionBlocks({
   blocks = [],
   binding,
   tourEditable = false,
+  onRemovePhoto,
 }: {
   blocks?: ContentSectionBlock[];
   binding?: ContentBinding;
   tourEditable?: boolean;
+  onRemovePhoto?: (index: number) => void;
 }) {
   return (
     <div className="grid gap-8">
@@ -55,7 +58,7 @@ export function SectionBlocks({
               </div>
             )}
             {b.type !== "text" && b.imageUrl && (
-              <figure>
+              <figure className="relative">
                 <Image
                   {...field("imageUrl", "image")}
                   src={b.imageUrl}
@@ -64,6 +67,7 @@ export function SectionBlocks({
                   height={800}
                   className="h-auto w-full rounded-xl object-cover"
                 />
+                {onRemovePhoto && <button type="button" className="tour-photo-remove" aria-label={`Rimuovi foto del blocco ${i + 1}`} onClick={() => onRemovePhoto(i)}><X size={15} /></button>}
                 {b.caption && (
                   <figcaption {...field("captionHtml", "inline")} className="mt-2 text-sm">
                     {b.captionHtml ? <RichInline html={b.captionHtml} /> : b.caption}

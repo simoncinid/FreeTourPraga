@@ -8,20 +8,17 @@ import { useEffect, useRef, useState } from "react";
 import type { CatalogTour } from "@/lib/platform/model";
 import { readContentPath, writeContentPath } from "@/lib/visual-content";
 import { minutesToLabel } from "@/lib/format";
-import { ImageSourceField } from "./ImageSourceField";
+import { ImageSourceField, importTourImage } from "./ImageSourceField";
 import { AdminNotice } from "./AdminNotice";
 import { createPortal } from "react-dom";
 import { observePreviewMounts } from "./CmsPreviewMount";
-import { TourEditableText, tourTextHtml } from "./TourEditableText";
+import { tourTextHtml } from "./TourEditableText";
 import { TourCard } from "./TourCard";
+import { SectionBlocks } from "./SectionBlocks";
 import { TourGallery } from "./TourGallery";
 import { tourPhotos } from "@/lib/tour-gallery";
 import { sampleParagraph } from "@/lib/content-placeholders";
-import {
-  TourInfoList,
-  TourItinerary,
-  tourInfoEntries,
-} from "./TourDetailLists";
+import { TourInfoList, TourItinerary } from "./TourDetailLists";
 
 const listLabels = {
   highlights: "Tappa dell’itinerario",
@@ -30,7 +27,24 @@ const listLabels = {
   safetyNotes: "Informazione pratica",
 } as const;
 type ListField = keyof typeof listLabels;
-type PreviewMount = ListField | "card" | "gallery";
+type PreviewMount =
+  | ListField
+  | "card"
+  | "gallery"
+  | "contentBlocks"
+  | "add-highlights"
+  | "add-inclusions"
+  | "add-exclusions"
+  | "add-safetyNotes";
+const addMountLabels: Record<
+  "add-highlights" | "add-inclusions" | "add-exclusions" | "add-safetyNotes",
+  { field: ListField; label: string }
+> = {
+  "add-highlights": { field: "highlights", label: "+ Tappa" },
+  "add-inclusions": { field: "inclusions", label: "+ Voce" },
+  "add-exclusions": { field: "exclusions", label: "+ Voce" },
+  "add-safetyNotes": { field: "safetyNotes", label: "+ Voce" },
+};
 
 type Editing = { path: string; kind: string; altPath?: string[]; link?: boolean };
 export function TourVisualEditor({
@@ -67,7 +81,6 @@ export function TourVisualEditor({
   const [mounts, setMounts] = useState<
     Partial<Record<PreviewMount, HTMLElement>>
   >({});
-  const [list, setList] = useState<ListField>("highlights");
   useEffect(() => {
     const el = stage.current;
     if (!el) return;
@@ -144,10 +157,15 @@ export function TourVisualEditor({
       for (const key of [
         "card",
         "gallery",
+        "contentBlocks",
         "highlights",
         "inclusions",
         "exclusions",
         "safetyNotes",
+        "add-highlights",
+        "add-inclusions",
+        "add-exclusions",
+        "add-safetyNotes",
       ] as const) {
         const el = doc.querySelector<HTMLElement>(
           `#cms-tour-${key}[data-cms-mounted]`,
@@ -160,7 +178,11 @@ export function TourVisualEditor({
     doc.body.setAttribute("data-cms-editor", "");
     const style = doc.createElement("style");
     style.textContent = removedFieldCss +
-      "[data-tour-field]{white-space:pre-wrap}[data-tour-field]:hover{outline:2px dashed #0b83a6;outline-offset:4px;cursor:text}.consent-banner,.consent-settings{display:none!important}";
+      "[data-tour-field]{white-space:pre-wrap}[data-tour-field]:hover{outline:2px dashed #0b83a6;outline-offset:4px;cursor:text}.consent-banner,.consent-settings{display:none!important}" +
+      "[id^=cms-tour-add-]{display:inline-flex;vertical-align:middle}" +
+      ".cms-section-add{display:inline-flex;align-items:center;justify-content:center;min-height:1.9rem;padding:.28rem .7rem;border:1px dashed #0b83a6;border-radius:999px;background:#fff;color:#0b83a6;font:700 12px/1.2 inherit;cursor:pointer}" +
+      ".cms-section-add:hover{background:#e8f6fa}" +
+      ".cms-section-add:disabled{opacity:.45;cursor:default}";
     doc.head.append(style);
     const double = (event: MouseEvent) => {
       const node = (event.target as Element).closest<HTMLElement>(
@@ -267,7 +289,7 @@ export function TourVisualEditor({
       doc.removeEventListener("submit", submit, true);
     };
   }
-  function apply() {
+  async function apply() {
     if (!editing) return;
     if (
       editing.kind === "image" &&
@@ -292,7 +314,7 @@ export function TourVisualEditor({
     if (wasHidden) changeRef.current("hiddenText", hidden.filter((path) => path !== editing.path));
 
     const draft = structuredClone(source.current);
-    const next =
+    let next =
       editing.kind === "number"
         ? Number(value)
         : editing.kind === "plain" || editing.kind === "image"
@@ -303,6 +325,19 @@ export function TourVisualEditor({
       (!value.trim() || !Number.isFinite(next) || Number(next) < 0)
     )
       return;
+    if (editing.kind === "image" && next !== readContentPath(source.current, path)) {
+      setUploading(true);
+      onUploading(true);
+      try {
+        next = await importTourImage(String(next));
+      } catch (error) {
+        setNotice(error instanceof Error ? error.message : "Importazione foto non riuscita.");
+        return;
+      } finally {
+        setUploading(false);
+        onUploading(false);
+      }
+    }
     if (root === "highlightGalleries")
       draft.highlightGalleries = draft.highlights.map(
         (_, index) => draft.highlightGalleries?.[index] ?? [],
@@ -414,24 +449,25 @@ export function TourVisualEditor({
       altPath: ["galleryImages", String(gallery.length), "alt"],
     });
   }
-  function addEntry() {
-    const lines = tour[list] ?? [];
+  function addEntry(field: ListField) {
+    const lines = tour[field] ?? [];
+    if (lines.length >= 30) return;
     const sampleHtml = `<p>${sampleParagraph}</p>`;
     const nextLines = [...lines, sampleParagraph];
-    change(list, nextLines);
+    change(field, nextLines);
     // Stesso percorso delle voci seed: HTML parallelo così il rendering
     // passa da RichContent + lista con icona/indentazione, non testo grezzo.
     change("formattedCopy", {
-      [list]: [
+      [field]: [
         ...lines.map(
           (_, index) =>
-            tour.formattedCopy?.[list]?.[index] ??
+            tour.formattedCopy?.[field]?.[index] ??
             (lines[index] ? `<p>${lines[index]}</p>` : null),
         ),
         sampleHtml,
       ],
     });
-    if (list === "highlights") {
+    if (field === "highlights") {
       change("highlightGalleries", [
         ...lines.map((_, index) => tour.highlightGalleries?.[index] ?? []),
         [],
@@ -502,80 +538,21 @@ export function TourVisualEditor({
     }
     setEditing(null);
   }
-  function addFact() {
-    const preview = tour.cardPreview ?? {};
-    change("cardPreview", {
-      ...preview,
-      facts: [...(preview.facts ?? []), "Lorem ipsum"],
-    });
+  function removeCover() {
+    const next = gallery.find((photo) => photo.url !== tour.imageUrl);
+    change("imageUrl", next?.url || "/images/hero-prague-mobile.webp");
+    change("galleryImages", gallery.filter((photo) => photo.url !== tour.imageUrl && photo.url !== next?.url));
+    setNotice("Copertina rimossa dalla bozza.");
+  }
+  function removeHighlightPhoto(row: number, photo: number) {
+    change("highlightGalleries", tour.highlightGalleries?.map((images, index) =>
+      index === row ? images.filter((_, imageIndex) => imageIndex !== photo) : images,
+    ));
+    setNotice("Foto della tappa rimossa dalla bozza.");
   }
   const scale = frameWidth ? Math.min(1, frameWidth / 1440) : 1;
   return (
     <div className="tour-visual-editor">
-      <div className="flex flex-wrap items-center gap-3">
-        <p className="text-sm">
-          Fai doppio clic su un testo o su una foto per modificarli.
-        </p>
-        {variant === "page" ? (
-          <>
-            <button
-              type="button"
-              className="button-secondary"
-              disabled={gallery.length >= 20}
-              onClick={addPhoto}
-            >
-              Aggiungi foto alla galleria
-            </button>
-            <div className="tour-visual-list-actions">
-              <select
-                className="text-input"
-                aria-label="Tipo di voce da aggiungere"
-                value={list}
-                onChange={(e) => setList(e.target.value as ListField)}
-              >
-                {Object.entries(listLabels).map(([key, label]) => (
-                  <option key={key} value={key}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-              <button
-                type="button"
-                className="button-secondary"
-                disabled={(tour[list]?.length ?? 0) >= 30}
-                onClick={addEntry}
-              >
-                Aggiungi voce
-              </button>
-            </div>
-          </>
-        ) : (
-          <>
-            <button
-              type="button"
-              className="button-secondary"
-              disabled={(tour.cardPreview?.facts?.length ?? 0) >= 30}
-              onClick={addFact}
-            >
-              Aggiungi informazione alla card
-            </button>
-            {tour.cardPreview?.facts !== undefined && (
-              <button
-                type="button"
-                className="button-secondary"
-                onClick={() =>
-                  change("cardPreview", {
-                    ...tour.cardPreview,
-                    facts: undefined,
-                  })
-                }
-              >
-                Usa le informazioni del tour
-              </button>
-            )}
-          </>
-        )}
-      </div>
       <div className="tour-visual-stage" ref={stage}>
         <iframe
           ref={iframe}
@@ -595,29 +572,58 @@ export function TourVisualEditor({
         />
       </div>
       {mounts.card &&
-        createPortal(<TourCard tour={tour} editable />, mounts.card)}
+        createPortal(<TourCard tour={tour} editable onRemovePhoto={tour.imageUrl === "/images/hero-prague-mobile.webp" && !gallery.length ? undefined : removeCover} />, mounts.card)}
+      {mounts.contentBlocks && createPortal(
+        <SectionBlocks blocks={tour.contentBlocks} tourEditable onRemovePhoto={(index) => {
+          const blocks = [...(tour.contentBlocks ?? [])];
+          const block = blocks[index];
+          if (block.type === "split") blocks[index] = { type: "text", heading: block.heading, headingHtml: block.headingHtml, text: block.text, html: block.html };
+          else blocks.splice(index, 1);
+          change("contentBlocks", blocks);
+          setNotice("Foto rimossa dalla bozza.");
+        }} />,
+        mounts.contentBlocks,
+      )}
       {mounts.highlights &&
-        createPortal(<TourItinerary tour={tour} editable />, mounts.highlights)}
+        createPortal(<TourItinerary tour={tour} editable onRemovePhoto={removeHighlightPhoto} />, mounts.highlights)}
       {(["inclusions", "exclusions", "safetyNotes"] as const).map((field) => {
         const target = mounts[field];
         if (!target) return null;
-        const heading =
-          field === "exclusions" && tourInfoEntries(tour, field).length > 0 ? (
-            <h3 className="display-sm mb-3 mt-5">
-              <TourEditableText tour={tour} path="detailCopy.headingEscluso" text={tour.detailCopy?.headingEscluso?.trim() || "Non incluso"} />
-            </h3>
-          ) : undefined;
         return createPortal(
-          <TourInfoList tour={tour} field={field} heading={heading} />,
+          <TourInfoList tour={tour} field={field} />,
           target,
           field,
+        );
+      })}
+      {(Object.keys(addMountLabels) as (keyof typeof addMountLabels)[]).map((key) => {
+        const target = mounts[key];
+        if (!target || variant !== "page") return null;
+        const { field, label } = addMountLabels[key];
+        return createPortal(
+          <button
+            type="button"
+            className="cms-section-add"
+            disabled={(tour[field]?.length ?? 0) >= 30}
+            onClick={() => addEntry(field)}
+          >
+            {label}
+          </button>,
+          target,
+          key,
         );
       })}
       {mounts.gallery &&
         createPortal(
           <TourGallery
-            key={gallery.length}
+            key={JSON.stringify(photos.map(({ url }) => url))}
             editable
+            canAdd={gallery.length < 20}
+            onAddPhoto={variant === "page" ? addPhoto : undefined}
+            onRemovePhoto={(index) => {
+              const photo = photos[index];
+              if (photo.url === tour.imageUrl) removeCover();
+              else updateGallery(gallery.findIndex((item) => item.url === photo.url));
+            }}
             title={tour.title}
             photos={photos}
             editPaths={photos.map((photo) =>
@@ -767,14 +773,7 @@ export function TourVisualEditor({
                 disabled={uploading}
                 onClick={() => {
                   const [, row, photo] = editing.path.split(".").map(Number);
-                  change(
-                    "highlightGalleries",
-                    tour.highlightGalleries?.map((images, index) =>
-                      index === row
-                        ? images.filter((_, index) => index !== photo)
-                        : images,
-                    ),
-                  );
+                  removeHighlightPhoto(row, photo);
                   setEditing(null);
                 }}
               >

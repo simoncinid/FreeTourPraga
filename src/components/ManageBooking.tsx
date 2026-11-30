@@ -3,6 +3,8 @@ import ui from "./public-ui.module.css";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import type { managedBooking } from "@/lib/platform/booking";
+import { bookingLabels, bookingState } from "@/lib/platform/booking-states";
+import { minimumContributionNote } from "@/lib/tour-rules";
 import { formatMoney } from "@/lib/format";
 type Booking = Awaited<ReturnType<typeof managedBooking>>;
 const date = (value: string) =>
@@ -87,30 +89,23 @@ export function ManageBooking({ pnr, proof }: { pnr: string; proof: string }) {
               <span
                 className={`status-chip ${booking.status === "confirmed" ? "status-success" : booking.status === "pending" || booking.status === "awaiting_payment" ? "status-warning" : "status-muted"}`}
               >
-                {
-                  {
-                    confirmed: "Confermata",
-                    pending: "In attesa",
-                    awaiting_payment: "In attesa di pagamento",
-                    cancelled: "Cancellata",
-                    present: "Partecipazione registrata",
-                    no_show: "Assente",
-                  }[booking.status]
-                }
+                {bookingLabels[bookingState(booking.status)]}
               </span>
               <h2 className="display-md">{booking.tourTitle}</h2>
               <p>{date(booking.startsAt)} · ora di Praga</p>
-              <p>
-                {booking.totalGuests} partecipanti ·{" "}
+              <p>{booking.totalGuests} partecipanti</p>
+              {Boolean(booking.minimumContributionCents) && <p>{minimumContributionNote(booking.minimumContributionCents!)}</p>}
+              {booking.totalCents > 0 && <p>
                 {formatMoney(booking.totalCents, booking.currency)} ·{" "}
-                {booking.paymentStatus === "paid"
-                  ? "Pagato"
-                  : booking.paymentStatus === "refunded"
-                    ? "Rimborsato"
-                    : booking.paymentMethod === "bank_transfer"
-                      ? "Bonifico in attesa"
-                      : "Contanti sul posto"}
-              </p>
+                {booking.refundStatus === "succeeded" || booking.paymentStatus === "refunded"
+                  ? "Rimborsato"
+                  : booking.paidCents >= booking.totalCents
+                    ? "Pagato"
+                    : booking.paidCents > 0
+                      ? `Acconto ricevuto: ${formatMoney(booking.paidCents, booking.currency)}. Saldo: ${formatMoney(booking.totalCents - booking.paidCents, booking.currency)}.`
+                      : booking.paymentMethod === "bank_transfer" ? "Bonifico in attesa"
+                        : booking.paymentMethod === "whatsapp" ? "Saldo da concordare su WhatsApp" : "Contanti sul posto"}
+              </p>}
               {booking.paymentMethod === "bank_transfer" && (
                 <p className="whitespace-pre-wrap">
                   Causale: {booking.pnr}. {booking.paymentInstructions}
@@ -216,7 +211,7 @@ export function ManageBooking({ pnr, proof }: { pnr: string; proof: string }) {
                   }}
                 >
                   <p>
-                    {booking.paymentStatus === "paid"
+                    {booking.paidCents >= booking.totalCents && booking.totalCents > 0
                       ? `Rimborso previsto secondo le condizioni accettate: ${formatMoney(booking.refundPreviewCents, booking.currency)}.`
                       : "Non ci sono pagamenti registrati da rimborsare."}{" "}
                     I posti saranno liberati dopo la conferma.

@@ -7,7 +7,7 @@ import type { CatalogTour } from "@/lib/platform/model";
 import type { CommissionRule, PriceCategory } from "@/lib/types";
 import { categoriesFor } from "@/lib/participant-pricing";
 import { pragueLocal } from "@/lib/platform/time";
-import { isFreeTour } from "@/lib/tour-rules";
+import { isFreeTour as tourIsFree } from "@/lib/tour-rules";
 import { CountInput } from "./CountInput";
 import css from "./tour-edit-panels.module.css";
 export function TourCommercialEditor({
@@ -72,7 +72,7 @@ export function TourCommercialEditor({
             Tipo di tour
             <select
               className="text-input"
-              value={isFreeTour(t) ? "free" : "paid"}
+              value={tourIsFree(t) ? "free" : "paid"}
               onChange={(e) => {
                 const free = e.target.value === "free";
                 change("isFreeTour", free);
@@ -141,11 +141,11 @@ export function TourCommercialEditor({
                   onChange={(e) => setCategory(i, { label: e.target.value })}
                 />
               </label>
-              <div className="form-grid">
+              <div className={css.categoryNumbers}>
                 <label>
                   Prezzo ({t.currency ?? "EUR"}) *
                   <PriceInput required cents={c.priceCents}
-                    onChange={(priceCents) => setCategory(i, { priceCents: priceCents ?? 0 })} />
+                    onChange={(priceCents) => setCategory(i, { priceCents: priceCents ?? 0, displayFree: priceCents ? false : c.displayFree })} />
                 </label>
                 {t.currency === "CZK" && (
                   <label>
@@ -191,6 +191,11 @@ export function TourCommercialEditor({
                   />
                 </label>
               </div>
+              <label className={css.check}>
+                <input type="checkbox" disabled={c.priceCents !== 0} checked={c.priceCents === 0 && !!c.displayFree}
+                  onChange={(event) => setCategory(i, { displayFree: event.target.checked })} />
+                Visualizza “gratis”
+              </label>
               <label>
                 Condizioni
                 <input
@@ -314,49 +319,6 @@ export function TourCommercialEditor({
           </div>
         </section>
       )}
-      <section
-        data-tour-panel="categories"
-        hidden={section !== "categories"}
-        className="card tour-payments grid gap-4 p-6"
-      >
-        <h2 className="display-md">Pagamenti</h2>
-        <p>
-          Il checkout pubblico usa WhatsApp. Questi metodi si applicano alle
-          prenotazioni che indicano esplicitamente contanti o bonifico.
-        </p>
-        {(["cash", "bank_transfer"] as const).map((method) => (
-          <label key={method}>
-            <input
-              type="checkbox"
-              checked={(t.paymentMethods ?? ["cash"]).includes(method)}
-              onChange={(e) =>
-                change(
-                  "paymentMethods",
-                  e.target.checked
-                    ? [...(t.paymentMethods ?? ["cash"]), method]
-                    : (t.paymentMethods ?? ["cash"]).filter(
-                        (m) => m !== method,
-                      ),
-                )
-              }
-            />{" "}
-            {method === "cash" ? "Contanti sul posto" : "Bonifico bancario"}
-          </label>
-        ))}
-        {t.paymentMethods?.length === 0 && (
-          <p role="alert">Seleziona almeno un metodo di pagamento.</p>
-        )}
-        <label>
-          Istruzioni bonifico (beneficiario, IBAN e scadenza)
-          <textarea
-            className="text-input"
-            maxLength={5000}
-            value={t.paymentInstructions ?? ""}
-            required={t.paymentMethods?.includes("bank_transfer")}
-            onChange={(e) => change("paymentInstructions", e.target.value)}
-          />
-        </label>
-      </section>
       <section data-tour-panel="categories" hidden={section !== "categories"} className="card grid gap-4 p-6">
         <header className={css.sectionHead}>
           <div>
@@ -426,36 +388,21 @@ export function TourCommercialEditor({
             <CountInput value={Number(t.maxGuests) || undefined} min={1} max={10000}
               placeholder="Es. 25" required onChange={(value) => change("maxGuests", value)} />
           </label>
-          <label>
-            Anticipo consigliato per prenotare (ore)
-            <input className="text-input" type="number" min={0} max={168}
-              value={t.advanceBookingHours ?? ""}
-              onChange={(event) => change("advanceBookingHours", Number(event.target.value))} />
-          </label>
-          <label>
-            Prenotabile fino a (ore prima)
-            <input
-              className="text-input"
-              type="number"
-              min={0}
-              max={168}
-              value={t.bookingCutoffHours}
-              onChange={(e) => change("bookingCutoffHours", Number(e.target.value))}
-            />
-          </label>
-          <label>
-            Minuti aggiuntivi
-            <input
-              className="text-input"
-              type="number"
-              min={0}
-              max={59}
-              value={t.bookingCutoffMinutes ?? 0}
-              onChange={(e) =>
-                change("bookingCutoffMinutes", Number(e.target.value))
-              }
-            />
-          </label>
+          <fieldset className={css.categoryNumbers}>
+            <legend>Prenotabile fino a</legend>
+            <label>
+              Ore prima
+              <input className="text-input" type="number" min={0} max={168}
+                value={t.bookingCutoffHours}
+                onChange={(event) => change("bookingCutoffHours", Number(event.target.value))} />
+            </label>
+            <label>
+              Minuti prima
+              <input className="text-input" type="number" min={0} max={59}
+                value={t.bookingCutoffMinutes ?? 0}
+                onChange={(event) => change("bookingCutoffMinutes", Number(event.target.value))} />
+            </label>
+          </fieldset>
           <label>
             Minimo partecipanti per la partenza
             <input
@@ -474,92 +421,38 @@ export function TourCommercialEditor({
           </label>
         </div>
       </section>
-      <section
-        data-tour-panel="rules"
-        hidden={section !== "rules"}
-        className="card tour-group-rules grid gap-4 p-6"
-      >
-        <h2 className="display-md">Regole gruppi Free Tour</h2>
-        <label>
-          Modalità
-          <select
-            className="text-input"
-            value={t.freeGroupMode ?? "fixed"}
-            onChange={(e) => change("freeGroupMode", e.target.value)}
-          >
-            <option value="fixed">Tariffa fissa oltre soglia</option>
-            <option value="contact">
-              Contattare il servizio clienti oltre soglia
-            </option>
-            <option value="none">Offerta libera per tutti i gruppi</option>
-          </select>
-        </label>
-        <label>
-          Soglia partecipanti
-          <input
-            className="text-input"
-            type="number"
-            min={0}
-            max={10000}
-            value={t.freeGroupLimit ?? 6}
-            onChange={(e) => change("freeGroupLimit", Number(e.target.value))}
-          />
-        </label>
-        <label>
-          Tariffa per persona oltre soglia ({t.currency ?? "EUR"})
-          <PriceInput cents={t.freeGroupPriceCents ?? 1200}
-            onChange={(value) => change("freeGroupPriceCents", value ?? 0)} />
-        </label>
-      </section>
-      <section data-tour-panel="rules" hidden={section !== "rules"}
-        className="card grid gap-4 p-6">
+      {tourIsFree(t) && (
+        <section data-tour-panel="rules" hidden={section !== "rules"} className="card tour-group-rules grid gap-4 p-6">
+          <h2 className="display-md">Regole gruppi Free Tour</h2>
+          <label>
+            Soglia partecipanti
+            <input className="text-input" type="number" min={1} max={10000}
+              value={t.freeGroupLimit ?? 6}
+              onChange={(event) => change("freeGroupLimit", Number(event.target.value))} />
+          </label>
+          <label>
+            Tariffa per persona (EUR)
+            <PriceInput cents={t.freeGroupPriceCents ?? 1200}
+              onChange={(value) => change("freeGroupPriceCents", value ?? 0)} />
+          </label>
+        </section>
+      )}
+      <section data-tour-panel="rules" hidden={section !== "rules"} className="card grid gap-4 p-6">
         <h2 className="display-md">Policy di cancellazione</h2>
-        {/* <label className="grid gap-2">
-          Clausola di cancellazione (tour)
-          <textarea
-            className="text-input"
-            rows={5}
-            maxLength={4000}
-            placeholder="Vuoto = usa la clausola globale delle Impostazioni"
-            value={t.cancellationClause ?? ""}
-            onChange={(e) => change("cancellationClause", e.target.value)}
-          />
-          <span className="text-sm">
-            Se lasci vuoto, sul sito e nelle email compare la clausola globale.
-          </span>
-        </label> */}
+        <p>Indica l’anticipo minimo in ore per ogni fascia. Le soglie devono essere in ordine decrescente. Lo staff registra il rimborso dopo averlo effettuato.</p>
         <div className={css.three}>
-          {(
-            [
-              [
-                "cancellationHours",
-                "Rimborso automatico: ore gratuite",
-                0,
-                720,
-                24,
-              ],
-              [
-                "lateRefundPercent",
-                "Rimborso automatico dopo il termine (%)",
-                0,
-                100,
-                0,
-              ],
-            ] as const
-          ).map(([key, label, min, max, fallback]) => (
-            <label key={key}>
-              {label}
-              <input
-                className="text-input"
-                type="number"
-                min={min}
-                max={max}
-                value={t[key] ?? fallback}
-                onChange={(e) => change(key, Number(e.target.value))}
-              />
-            </label>
-          ))}
+          {([["fullHours", "Rimborso 100%"], ["halfHours", "Rimborso 50%"], ["zeroHours", "Rimborso 0%"]] as const).map(([key, label]) => {
+            const bands = t.refundBands ?? { fullHours: Math.max(2, Math.ceil(t.cancellationHours ?? 24)), halfHours: 1, zeroHours: 0 };
+            return <label key={key}>{label} (ore prima)
+              <input className="text-input" type="number" min={0} max={8760} value={bands[key]}
+                onChange={(event) => change("refundBands", { ...bands, [key]: Number(event.target.value) })} />
+            </label>;
+          })}
         </div>
+        {!t.refundBands && <button type="button" className="button-secondary justify-self-start"
+          onClick={() => change("refundBands", { fullHours: Math.max(2, Math.ceil(t.cancellationHours ?? 24)), halfHours: 1, zeroHours: 0 })}>
+          Applica le tre fasce
+        </button>}
       </section>
       <section
         data-tour-panel="commissions"

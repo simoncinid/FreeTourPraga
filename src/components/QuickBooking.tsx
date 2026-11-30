@@ -16,6 +16,7 @@ import {
   cancellationNote,
   freeTourNote,
   isFreeTour,
+  minimumContribution,
   tourPrices,
 } from "@/lib/tour-rules";
 import type { Tour } from "@/lib/types";
@@ -87,17 +88,20 @@ export function QuickBooking({
   const guests = dynamic
     ? participants.reduce((n, p) => n + p.quantity, 0)
     : adults + children + infants;
-  const groupContact =
-    isFreeTour(currentTour) &&
-    currentTour.freeGroupMode === "contact" &&
-    guests > (currentTour.freeGroupLimit ?? 6);
-  const valid =
-    !!selected &&
-    guests > 0 &&
-    !groupContact &&
-    guests <= selected.capacity - selected.reserved &&
-    guests <= currentTour.maxGuests;
-  const units = tourPrices(currentTour, guests);
+  const [contributionConsent, setContributionConsent] = useState("");
+  const contribution = minimumContribution(
+    currentTour,
+    guests,
+    dynamic ? participants : undefined,
+  );
+  const consentKey = `${slotId}:${guests}:${contribution}`;
+  const capacityValid = !!selected && guests > 0 && guests <= selected.capacity - selected.reserved && guests <= currentTour.maxGuests;
+  const valid = capacityValid && (!contribution || contributionConsent === consentKey);
+  const units = tourPrices(
+    currentTour,
+    guests,
+    dynamic ? participants : undefined,
+  );
   const free = isFreeTour(currentTour);
   const paidInCzk =
     !free &&
@@ -148,7 +152,15 @@ export function QuickBooking({
           "Posti non più disponibili. Cambia data o partecipanti.",
         );
       }
+      const freshContribution = minimumContribution(
+        fresh,
+        guests,
+        dynamic ? participants : undefined,
+      );
+      if (freshContribution && freshContribution !== contribution)
+        throw new Error("L’offerta minima è cambiata. Verifica l’importo e conferma di nuovo.");
       addToCart({
+        acceptedMinimumContributionCents: freshContribution || undefined,
         tourSlug: fresh.slug,
         tourTitle: fresh.title,
         slotId,
@@ -162,9 +174,9 @@ export function QuickBooking({
           : undefined,
         currency: fresh.currency ?? "EUR",
         eligibleForDiscounts: fresh.onlineDiscounts !== false,
-        unitAdultCents: tourPrices(fresh, guests).adult,
-        unitChildCents: tourPrices(fresh, guests).child,
-        unitInfantCents: tourPrices(fresh, guests).infant,
+        unitAdultCents: tourPrices(fresh, guests, dynamic ? participants : undefined).adult,
+        unitChildCents: tourPrices(fresh, guests, dynamic ? participants : undefined).child,
+        unitInfantCents: tourPrices(fresh, guests, dynamic ? participants : undefined).infant,
         imageUrl: fresh.imageUrl,
       });
       onClose();
@@ -266,6 +278,7 @@ export function QuickBooking({
                     setQuantities((p) => ({ ...p, [c.id]: value })),
                   min: 0,
                   price: isFreeTour(currentTour) ? units.adult : c.priceCents,
+                  displayFree: c.displayFree,
                 }))
               : [
                   {
@@ -314,7 +327,7 @@ export function QuickBooking({
                   {band.label}
                   <strong className="block text-sm">
                     {band.price === 0
-                      ? isFreeTour(currentTour)
+                      ? isFreeTour(currentTour) && !("displayFree" in band && band.displayFree)
                         ? "Offerta libera"
                         : "Gratis"
                       : `${formatMoney(band.price, currentTour.currency)}${
@@ -351,7 +364,7 @@ export function QuickBooking({
               </div>
             ))}
           </fieldset>
-          <p className="quick-booking-total">
+          {!free && <p className="quick-booking-total">
             <span>
               {guests} {guests === 1 ? "persona" : "persone"} · Totale
             </span>
@@ -373,13 +386,16 @@ export function QuickBooking({
                 currentTour.currency,
               )}
             </strong>
-          </p>
-          {groupContact && (
-            <Link href="/contatti" className="button-secondary">
-              Contattaci per il tuo gruppo
-            </Link>
+          </p>}
+          {contribution > 0 && (
+            <label className="quick-contribution-consent">
+              <input type="checkbox"
+                checked={contributionConsent === consentKey}
+                onChange={(event) => setContributionConsent(event.target.checked ? consentKey : "")} />
+              <span>Accetto di lasciare alla guida un’offerta minima di <strong>{formatMoney(contribution)} a persona</strong> al termine del tour.</span>
+            </label>
           )}
-          {selected && !valid && !groupContact && (
+          {selected && !capacityValid && (
             <p role="alert" className="quick-booking-error">
               Posti insufficienti per le persone selezionate.
             </p>
@@ -417,16 +433,13 @@ export function QuickBooking({
       <div className="quick-booking-policy">
         {free && currentTour.suggestedContribution && (
           <p className="quick-booking-note">
-            Prenotazione online gratuita. Al termine della visita scegli tu
-            quanto lasciare alla guida. Offerta consigliata{" "}
-            {currentTour.suggestedContribution}.
+            <strong>
+              Prenotazione online gratuita. Al termine della visita scegli tu
+              quanto lasciare alla guida. Offerta consigliata {currentTour.suggestedContribution}.
+            </strong>
           </p>
         )}
-        {free &&
-          (!currentTour.suggestedContribution ||
-            currentTour.freeGroupMode !== "none") && (
-            <p className="quick-booking-note">{freeTourNote(currentTour)}</p>
-          )}
+        {free && <p className="quick-booking-note">{freeTourNote(currentTour)}</p>}
         {currentTour.fareRequirements && (
           <p className="quick-booking-note">{currentTour.fareRequirements}</p>
         )}

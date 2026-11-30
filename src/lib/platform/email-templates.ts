@@ -3,6 +3,7 @@ import { UWT_ADMIN_SUBJECT } from "./cf7-mail-map";
 import { DEFAULT_CANCELLATION_CLAUSE } from "../tour-rules";
 
 export const EMAIL_PLACEHOLDERS = [
+  "tipo", "messaggio", "dettagli",
   "kind",
   "nome",
   "pnr",
@@ -81,6 +82,31 @@ export function defaultAdminEmailTemplate(): {
 
 export function defaultEmailTemplates(): EmailTemplates {
   return {
+    received: {
+      subject: "Prenotazione ricevuta · {pnr} · {tour}",
+      text: "Ciao {nome},\n\nAbbiamo ricevuto la tua prenotazione {pnr} per {tour} del {fecha} alle {hora} ({persone}).\nRiceverai la conferma quando il team avrà verificato la prenotazione.\n\n{pagamento}\n{nota}\n{incontro}, {indirizzo}\n\n{manageUrl}\n{firma}",
+      html: '<p>Ciao {nome},</p><p>Abbiamo ricevuto la tua prenotazione <b>{pnr}</b> per {tour} del {fecha} alle {hora} ({persone}). Riceverai la conferma quando il team avrà verificato la prenotazione.</p><p>{pagamento}<br>{nota}</p><p>{incontro}, {indirizzo}</p><p><a href="{manageUrl}">Gestisci prenotazione</a></p><p>{firma}</p>',
+    },
+    adminCancelled: {
+      subject: "Cancellazione freetourpraga.com italiano · {pnr}",
+      text: "{dettagli}",
+      html: "<p>Prenotazione {pnr} cancellata per {tour}.</p><p>{note}</p>",
+    },
+    inquiry: {
+      subject: "Richiesta {tipo}",
+      text: "{nome}\n{email}\n{telefono}\n{messaggio}",
+      html: "<p>{nome}<br>{email}<br>{telefono}</p><p>{messaggio}</p>",
+    },
+    lowSeats: {
+      subject: "Posti in esaurimento",
+      text: "{dettagli}",
+      html: "<p>{dettagli}</p>",
+    },
+    manualRefund: {
+      subject: "Rimborso da gestire: {pnr}",
+      text: "Gestire manualmente il rimborso di {rimborso} per {pnr} ({pagamento}).",
+      html: "<p>Gestire manualmente il rimborso di {rimborso} per {pnr} ({pagamento}).</p>",
+    },
     confirmed: {
       subject: "{customerSubject}",
       text: [
@@ -265,6 +291,8 @@ function asTemplate(
   if (!value || typeof value !== "object") return { ...fallback };
   const row = value as Partial<EmailKindTemplate>;
   return {
+    from: row.from || undefined,
+    recipients: Array.isArray(row.recipients) ? row.recipients : undefined,
     subject:
       typeof row.subject === "string" && row.subject.trim()
         ? row.subject
@@ -315,7 +343,7 @@ function isLegacyCancelledTemplate(template: EmailKindTemplate): boolean {
   );
 }
 
-export function normalizeEmailTemplates(raw: unknown): EmailTemplates {
+export function normalizeEmailTemplates(raw: unknown, configured = false): EmailTemplates {
   const defaults = defaultEmailTemplates();
   if (!raw || typeof raw !== "object") return defaults;
   const value = raw as Partial<EmailTemplates>;
@@ -323,24 +351,30 @@ export function normalizeEmailTemplates(raw: unknown): EmailTemplates {
     value.admin && typeof value.admin === "object"
       ? (value.admin as { subject?: string; text?: string })
       : {};
-  const admin = isLegacyUwtAdminTemplate(adminRaw)
+  const admin = !adminRaw.subject?.trim() || !adminRaw.text?.trim() || (!configured && isLegacyUwtAdminTemplate(adminRaw))
     ? defaults.admin
     : {
         subject: adminRaw.subject!.trim(),
         text: adminRaw.text!.trim(),
       };
+  Object.assign(admin, { from: value.admin?.from, recipients: value.admin?.recipients });
   // Migrazione one-shot dei testi vecchi; da lì in poi vale ciò che salvi nel gestionale.
-  if (adminRaw.text?.includes("Telefono:") && !adminRaw.text.includes("Teléfono:")) {
+  if (!configured && adminRaw.text?.includes("Telefono:") && !adminRaw.text.includes("Teléfono:")) {
     admin.text = admin.text.replaceAll("Telefono:", "Teléfono:");
   }
-  if (admin.text.includes("Tour: {tour}") && !admin.text.includes("{uwtTour}")) {
+  if (!configured && admin.text.includes("Tour: {tour}") && !admin.text.includes("{uwtTour}")) {
     admin.text = admin.text.replaceAll("Tour: {tour}", "Tour: {uwtTour}");
   }
   const confirmed = asTemplate(value.confirmed, defaults.confirmed);
-  if (isLegacyConfirmedTemplate(confirmed)) Object.assign(confirmed, defaults.confirmed);
+  if (!configured && isLegacyConfirmedTemplate(confirmed)) Object.assign(confirmed, defaults.confirmed);
   const cancelled = asTemplate(value.cancelled, defaults.cancelled);
-  if (isLegacyCancelledTemplate(cancelled)) Object.assign(cancelled, defaults.cancelled);
+  if (!configured && isLegacyCancelledTemplate(cancelled)) Object.assign(cancelled, defaults.cancelled);
   return {
+    received: asTemplate(value.received, defaults.received),
+    adminCancelled: asTemplate(value.adminCancelled, defaults.adminCancelled),
+    inquiry: asTemplate(value.inquiry, defaults.inquiry),
+    lowSeats: asTemplate(value.lowSeats, defaults.lowSeats),
+    manualRefund: asTemplate(value.manualRefund, defaults.manualRefund),
     confirmed,
     modified: asTemplate(value.modified, defaults.modified),
     cancelled,
@@ -355,7 +389,7 @@ export function normalizeSettings(
     emailTemplates?: unknown;
   } & Record<string, unknown>,
 ): Settings {
-  const templates = normalizeEmailTemplates(settings.emailTemplates);
+  const templates = normalizeEmailTemplates(settings.emailTemplates, settings.emailTemplatesVersion === 1);
   const clause =
     typeof settings.cancellationClause === "string" &&
     settings.cancellationClause.trim()
@@ -374,6 +408,7 @@ export function normalizeSettings(
         ? settings.emailFooter
         : "FreeTourPraga · Assistenza tutti i giorni 9:00–19:00",
     emailTemplates: templates,
+    emailTemplatesVersion: settings.emailTemplatesVersion === 1 ? 1 : undefined,
     lastMinuteEnabled: Boolean(settings.lastMinuteEnabled),
     lastMinuteHours: Math.min(
       168,
@@ -390,6 +425,7 @@ export function customerTemplateForKind(
   templates: EmailTemplates,
   kind: string,
 ): EmailKindTemplate {
+  if (kind === "Ricevuta") return templates.received;
   if (/rimborso effettuato/i.test(kind)) return templates.refunded;
   if (/scadut|persa/i.test(kind)) return templates.expired;
   if (/cancell/i.test(kind)) return templates.cancelled;

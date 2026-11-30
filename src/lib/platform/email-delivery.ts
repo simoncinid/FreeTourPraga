@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import nodemailer, { type Transporter } from "nodemailer";
 import type { Job } from "./model";
 
-type Email = Pick<Job, "id" | "to" | "bcc" | "subject" | "text" | "html" | "calendar" | "bookingPnr"> & {
+type Email = Pick<Job, "id" | "to" | "bcc" | "subject" | "text" | "html" | "calendar" | "bookingPnr" | "from"> & {
   replyTo?: string;
 };
 
@@ -50,7 +50,7 @@ async function sendWithResend(email: Email, from: string, apiKey: string) {
 
 export async function deliverEmail(email: Email) {
   const provider = emailProvider();
-  const from = (provider === "resend" ? process.env.RESEND_FROM : undefined)?.trim()
+  const from = email.from || (provider === "resend" ? process.env.RESEND_FROM : undefined)?.trim()
     || process.env.SMTP_FROM?.trim();
   if (!provider || !from) throw new Error("Provider email o mittente non configurato");
   if (!email.to?.trim() || !email.subject?.trim() || !(email.text || email.html))

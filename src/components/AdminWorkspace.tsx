@@ -71,7 +71,10 @@ import type {
   Settings,
 } from "@/lib/platform/model";
 import type { StaffPublic } from "@/lib/platform/staff";
+import { isFreeTour, minimumContribution, minimumContributionNote } from "@/lib/tour-rules";
 import { pragueLocal } from "@/lib/platform/time";
+import { PriceInput } from "./PriceInput";
+import { amountPaid, bookingLabels, bookingState, paymentLabels, paymentState } from "@/lib/platform/booking-states";
 import { formatMoney } from "@/lib/format";
 import { blockEnterSubmit } from "@/lib/form-guards";
 type Data = Omit<PlatformState, "orders" | "rateLimits" | "events"> & {
@@ -116,15 +119,13 @@ const phase1Navigation = navigation.filter(
   ([slug]) => !PHASE2_OR_EXTRA_SECTIONS.has(slug),
 );
 const labels: Record<string, string> = {
-  confirmed: "Confermata",
-  pending: "Nuova",
-  awaiting_payment: "In attesa pagamento",
-  cancelled: "Cancellata",
+  ...bookingLabels,
   present: "Presente",
   no_show: "Assente",
   paid: "Pagato",
-  contacted: "Contattato",
-  not_required: "Pagamento non richiesto",
+  paid_office: paymentLabels.paid_office,
+  paid_link: paymentLabels.paid_link,
+  partially_paid: paymentLabels.partially_paid,
   refunded: "Rimborsato",
   failed: "Da verificare",
   queued: "In coda",
@@ -193,17 +194,19 @@ function Text({
     </label>
   );
 }
-function Chip({ value }: { value: string }) {
+function Chip({ value, label }: { value: string; label?: string }) {
+  const text = label || labels[value] || value;
   return (
     <span
-      className={`status-chip ${["paid", "confirmed", "present", "sent", "imported"].includes(value) ? "status-success" : ""}`}
+      className={`status-chip ${["paid", "paid_office", "paid_link", "confirmed", "present", "sent", "imported"].includes(value) ? "status-success" : ""}`}
+      title={text}
     >
-      {labels[value] || value}
+      {text}
     </span>
   );
 }
 function statusChipClass(value: string) {
-  return `status-chip ${["paid", "confirmed", "present", "sent", "imported"].includes(value) ? "status-success" : ""}`;
+  return `status-chip ${["paid", "paid_office", "paid_link", "confirmed", "present", "sent", "imported"].includes(value) ? "status-success" : ""}`;
 }
 function StatusMenu({
   value,
@@ -211,24 +214,18 @@ function StatusMenu({
   busy,
   onChange,
 }: {
-  value: string;
+  value: keyof typeof bookingLabels;
   disabled?: boolean;
   busy?: boolean;
-  onChange: (status: "confirmed" | "present" | "no_show" | "awaiting_payment") => void;
+  onChange: (status: "pending" | "awaiting_payment" | "confirmed") => void;
 }) {
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
-  const options = [
-    ...(value === "awaiting_payment" ? (["awaiting_payment"] as const) : []),
-    "confirmed",
-    "present",
-    "no_show",
-  ] as const;
-  const locked =
-    disabled || busy || value === "cancelled" || value === "pending";
+  const options = ["pending", "awaiting_payment", "confirmed"] as const;
+  const locked = disabled || busy || value === "cancelled";
   useLayoutEffect(() => {
     if (!open || !triggerRef.current) return;
     const place = () => {
@@ -392,6 +389,7 @@ function blankTour(
     bookingCutoffHours: 2,
     arrivalMinutes: 15,
     cancellationHours: 24,
+    refundBands: { fullHours: 24, halfHours: 1, zeroHours: 0 },
     lateRefundPercent: 0,
     reminderHours: 24,
     operatingDays: "Sabato e domenica",
@@ -471,6 +469,9 @@ export function AdminWorkspace() {
     [search, setSearch] = useState(""),
     [tourFilter, setTourFilter] = useState(""),
     [dateFilter, setDateFilter] = useState(""),
+    [fromDate, setFromDate] = useState(""),
+    [toDate, setToDate] = useState(""),
+    [paymentFilter, setPaymentFilter] = useState(""),
     [slotFilter, setSlotFilter] = useState(""),
     [affiliateFilter, setAffiliateFilter] = useState(
       () => searchParams.get("affiliate") || "",
@@ -502,6 +503,7 @@ export function AdminWorkspace() {
     [expandedBookingId, setExpandedBookingId] = useState<string | null>(null),
     [tourCreateOpen, setTourCreateOpen] = useState(false),
     [newTourTitle, setNewTourTitle] = useState(""),
+    [newTourBookingCode, setNewTourBookingCode] = useState(""),
     [newTourCategory, setNewTourCategory] = useState(""),
     [newTourCategoryNew, setNewTourCategoryNew] = useState(false),
     [staffComposeOpen, setStaffComposeOpen] = useState(false),
@@ -632,19 +634,29 @@ export function AdminWorkspace() {
       </section>
     );
   const slot = (b: Reservation) => slotsByTour.get(b.tourSlug)?.get(b.slotId);
-  const filtered = data.bookings.filter(
-    (b) =>
-      (!tourFilter || b.tourSlug === tourFilter) &&
-      (!dateFilter ||
-        (slot(b) ? pragueLocal(slot(b)!.startsAt).slice(0, 10) : "") ===
-          dateFilter) &&
+  const selectDatePreset = (offset: number) => {
+    const today = pragueLocal(new Date().toISOString()).slice(0, 10);
+    const day = new Date(`${today}T12:00:00Z`);
+    day.setUTCDate(day.getUTCDate() + offset);
+    const selected = day.toISOString().slice(0, 10);
+    setDateFilter("");
+    setFromDate(selected);
+    setToDate(selected);
+    setBookingsPage(0);
+  };
+  const filtered = data.bookings.filter((b) => {
+    const departure = slot(b);
+    const date = departure ? pragueLocal(departure.startsAt).slice(0, 10) : "";
+    return (!tourFilter || b.tourSlug === tourFilter) &&
+      (!dateFilter || date === dateFilter) &&
+      (!fromDate || (date && date >= fromDate)) &&
+      (!toDate || (date && date <= toDate)) &&
+      (!paymentFilter || paymentState(b) === paymentFilter) &&
       (!slotFilter || b.slotId === slotFilter) &&
       (!affiliateFilter || b.affiliateCode === affiliateFilter) &&
       [b.name, b.pnr, b.email, b.phone, b.source, b.affiliateCode]
-        .join(" ")
-        .toLowerCase()
-        .includes(search.toLowerCase()),
-  );
+        .join(" ").toLowerCase().includes(search.toLowerCase());
+  });
   const BOOKINGS_PAGE_SIZE = 8;
   const bookingsSorted = filtered.slice().reverse();
   const bookingsPageCount = Math.max(
@@ -683,13 +695,8 @@ export function AdminWorkspace() {
                   <span className="bookings-mobile-item-name">{b.name}</span>
                 </button>
                 <StatusMenu
-                  value={b.status}
+                  value={bookingState(b.status)}
                   busy={busy}
-                  disabled={
-                    b.status === "cancelled" ||
-                    (["pending", "awaiting_payment"].includes(b.status) &&
-                      b.paymentMethod === "whatsapp")
-                  }
                   onChange={(status) =>
                     void mutate(
                       "booking",
@@ -712,7 +719,7 @@ export function AdminWorkspace() {
                   </p>
                   <div className="flex justify-between gap-3">
                     <strong>{formatMoney(b.totalCents, b.currency)}</strong>
-                    <Chip value={b.paymentStatus} />
+                    <Chip value={paymentState(b)} label={paymentLabels[paymentState(b)]} />
                   </div>
                 </Link>
               )}
@@ -782,13 +789,8 @@ export function AdminWorkspace() {
                   <td>{formatMoney(b.totalCents, b.currency)}</td>
                   <td>
                     <StatusMenu
-                      value={b.status}
+                      value={bookingState(b.status)}
                       busy={busy}
-                      disabled={
-                        b.status === "cancelled" ||
-                        (["pending", "awaiting_payment"].includes(b.status) &&
-                          b.paymentMethod === "whatsapp")
-                      }
                       onChange={(status) =>
                         void mutate(
                           "booking",
@@ -799,7 +801,7 @@ export function AdminWorkspace() {
                     />
                   </td>
                   <td>
-                    <Chip value={b.paymentStatus} />
+                    <Chip value={paymentState(b)} label={paymentLabels[paymentState(b)]} />
                   </td>
                 </tr>
               );
@@ -1209,7 +1211,15 @@ export function AdminWorkspace() {
                   />
                 ) : booking ? (
                   <BookingDetail
+                    key={booking.pnr}
                     booking={booking}
+                    customerBookings={data.bookings.flatMap((entry) => {
+                      const departure = slot(entry);
+                      const sameEmail = entry.email.trim() && entry.email.trim().toLowerCase() === booking.email.trim().toLowerCase();
+                      const samePhone = entry.phone.trim() && entry.phone.replace(/[^+\d]/g, "") === booking.phone.replace(/[^+\d]/g, "");
+                      if (!departure || entry.pnr === booking.pnr || (!sameEmail && !samePhone)) return [];
+                      return [{ pnr: entry.pnr, title: data.tours.find((tour) => tour.slug === entry.tourSlug)?.title ?? entry.tourSlug, startsAt: departure.startsAt, status: entry.status }];
+                    })}
                     tour={data.tours.find((t) => t.slug === booking.tourSlug)!}
                     busy={busy}
                     history={data.audit.filter(
@@ -1235,7 +1245,7 @@ export function AdminWorkspace() {
                         </span>
                         <ChevronDown size={16} />
                       </summary>
-                      <div className="bookings-filters-body grid gap-4 p-5 md:grid-cols-2 xl:grid-cols-5">
+                      <div className="bookings-filters-body grid gap-4 p-5 md:grid-cols-2 xl:grid-cols-6">
                         <Field
                           label="Cerca nome, PNR, email"
                           value={search}
@@ -1268,6 +1278,8 @@ export function AdminWorkspace() {
                           value={dateFilter}
                           onChange={(v) => {
                             setDateFilter(v);
+                            setFromDate("");
+                            setToDate("");
                             setBookingsPage(0);
                           }}
                           type="date"
@@ -1318,24 +1330,42 @@ export function AdminWorkspace() {
                             ))}
                           </select>
                         </label>
+                        <label>
+                          Stato pagamento
+                          <select className="text-input" value={paymentFilter} onChange={(event) => {
+                            setPaymentFilter(event.target.value);
+                            setBookingsPage(0);
+                          }}>
+                            <option value="">Tutti gli stati</option>
+                            {Object.entries(paymentLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                          </select>
+                        </label>
+                      </div>
+                      <div className="bookings-date-range flex flex-wrap items-end gap-3 px-5 pb-5">
+                        <Field label="Dal" type="date" value={fromDate} onChange={(value) => { setFromDate(value); setDateFilter(""); setBookingsPage(0); }} />
+                        <Field label="Al" type="date" value={toDate} onChange={(value) => { setToDate(value); setDateFilter(""); setBookingsPage(0); }} />
+                        {([[0, "Oggi"], [-1, "Ieri"], [1, "Domani"]] as const).map(([offset, label]) => (
+                          <button key={label} type="button" className="button-secondary" onClick={() => selectDatePreset(offset)}>{label}</button>
+                        ))}
+                        {(fromDate || toDate) && <button type="button" className="button-secondary" onClick={() => { setFromDate(""); setToDate(""); setBookingsPage(0); }}>Azzera intervallo</button>}
+                        <div className="bookings-date-range-actions">
+                          <Link
+                            className="button-primary"
+                            href="/admin/prenotazioni/nuova"
+                          >
+                            <Plus size={17} />
+                            Nuova prenotazione
+                          </Link>
+                          <a
+                            className="button-secondary"
+                            href="/api/platform/admin/export"
+                            download
+                          >
+                            Esporta CSV
+                          </a>
+                        </div>
                       </div>
                     </details>
-                    <div className="bookings-page-actions mb-4 flex flex-wrap gap-3">
-                      <Link
-                        className="button-primary"
-                        href="/admin/prenotazioni/nuova"
-                      >
-                        <Plus size={17} />
-                        Nuova prenotazione
-                      </Link>
-                      <a
-                        className="button-secondary"
-                        href="/api/platform/admin/export"
-                        download
-                      >
-                        Esporta CSV
-                      </a>
-                    </div>
                     {table(bookingsVisible)}
                     {!adminMobile &&
                       bookingsSorted.length > BOOKINGS_PAGE_SIZE && (
@@ -1372,6 +1402,7 @@ export function AdminWorkspace() {
                           </button>
                         </div>
                       )}
+                    <BookingSales bookings={filtered} />
                   </div>
                 ))}
               {section === "tour" &&
@@ -1696,10 +1727,12 @@ export function AdminWorkspace() {
               newTourCategory || "Nuovi",
               slug,
             );
+            tour.bookingCode = newTourBookingCode;
             const result = await mutate("tour", tour, "PUT");
             if (result) {
               setTourCreateOpen(false);
               setNewTourTitle("");
+              setNewTourBookingCode("");
               setNewTourCategory("");
               setNewTourCategoryNew(false);
               router.push(`/admin/tour/${tour.slug}`);
@@ -1728,6 +1761,11 @@ export function AdminWorkspace() {
               required
               autoFocus
             />
+          </label>
+          <label>
+            Sigla prenotazioni (due lettere)
+            <input className="text-input" value={newTourBookingCode} maxLength={2} pattern="[A-Z]{2}" placeholder="Es. FT" required
+              onChange={(event) => setNewTourBookingCode(event.target.value.toUpperCase().replace(/[^A-Z]/g, ""))} />
           </label>
           <label>
             Categoria
@@ -1805,13 +1843,27 @@ function ManualBooking({
   const [now] = useState(() => Date.now());
   const [message, setMessage] = useState("");
   const [notes, setNotes] = useState({ html: "", text: "" });
+  const [termsAccepted, setTermsAccepted] = useState(false);
   const selected = tours.find((t) => t.slug === tour);
   return (
     <form
       className="card manual-booking grid gap-4 p-6"
       onSubmit={async (e) => {
         e.preventDefault();
+        if (!termsAccepted) return;
         const f = new FormData(e.currentTarget);
+        const participants = selected?.priceCategories?.length
+          ? categoriesFor(selected).map((category) => ({ categoryId: category.id, quantity: Number(f.get(`category:${category.id}`)) }))
+          : undefined;
+        const guests = participants?.reduce((total, entry) => total + entry.quantity, 0) ??
+          Number(f.get("adults")) + Number(f.get("children")) + Number(f.get("infants"));
+        const contribution = selected
+          ? minimumContribution(selected, guests, participants)
+          : 0;
+        if (contribution && !f.get("minimumContribution")) {
+          setMessage(`Conferma che il cliente ha accettato l’offerta di ${formatMoney(contribution)} a persona.`);
+          return;
+        }
         const r = await save({
           name: f.get("name"),
           email: f.get("email"),
@@ -1820,12 +1872,8 @@ function ManualBooking({
             {
               tourSlug: tour,
               slotId: f.get("slotId"),
-              participants: selected?.priceCategories?.length
-                ? categoriesFor(selected).map((c) => ({
-                    categoryId: c.id,
-                    quantity: Number(f.get(`category:${c.id}`)),
-                  }))
-                : undefined,
+              participants,
+              acceptedMinimumContributionCents: contribution || undefined,
               adults: Number(f.get("adults")),
               children: Number(f.get("children")),
               infants: Number(f.get("infants")),
@@ -1838,7 +1886,10 @@ function ManualBooking({
           termsAccepted: true,
           whatsappConsent: false,
         });
-        if (r) setMessage("Prenotazione registrata.");
+        if (r) {
+          setMessage("Prenotazione registrata.");
+          setTermsAccepted(false);
+        }
       }}
     >
       <h2 className="display-md">Inserimento prenotazione</h2>
@@ -1924,25 +1975,79 @@ function ManualBooking({
         text={notes.text}
         onChange={(html, text) => setNotes({ html, text })}
       />
-      <label className="flex gap-3 text-sm">
-        <input required type="checkbox" />
-        Confermo che il cliente ha accettato le condizioni di prenotazione.
-      </label>
-      <button disabled={busy} className="button-primary manual-booking-submit">
+      <button
+        disabled={busy || !termsAccepted}
+        className="button-primary manual-booking-submit"
+      >
         Registra e invia conferma
       </button>
+      <div className="manual-booking-flags">
+        {selected && isFreeTour(selected) && (
+          <label>
+            <input key={selected.id} type="checkbox" name="minimumContribution" />
+            <span>
+              Il cliente ha accettato l’offerta minima per i gruppi sopra soglia ({formatMoney(selected.freeGroupPriceCents || 1200)} a persona)
+            </span>
+          </label>
+        )}
+        <label>
+          <input
+            type="checkbox"
+            checked={termsAccepted}
+            onChange={(event) => setTermsAccepted(event.target.checked)}
+          />
+          <span>Confermo che il cliente ha accettato le condizioni di prenotazione.</span>
+        </label>
+      </div>
       {message && <AdminNotice key={message} message={message} />}
     </form>
   );
 }
+/** Cambio indicativo allineato agli equivalenti euro del catalogo (es. 400 CZK → 16 €). */
+const CZK_PER_EUR = 25;
+
+function toEurCents(booking: Reservation, cents: number) {
+  return (booking.currency ?? "EUR") === "CZK"
+    ? Math.round(cents / CZK_PER_EUR)
+    : cents;
+}
+
+function BookingSales({ bookings }: { bookings: Reservation[] }) {
+  const sales = bookings.filter((booking) => booking.status !== "cancelled");
+  const vendite = sales.reduce((total, booking) => total + toEurCents(booking, booking.totalCents), 0);
+  const incassato = sales.reduce((total, booking) => total + toEurCents(booking, amountPaid(booking)), 0);
+  const daIncassare = sales.reduce(
+    (total, booking) =>
+      total + Math.max(0, toEurCents(booking, booking.totalCents) - toEurCents(booking, amountPaid(booking))),
+    0,
+  );
+  return (
+    <details className="booking-sales card">
+      <summary>Indicatori di vendita · {bookings.length} prenotazioni filtrate</summary>
+      <div className="booking-sales-metrics">
+        <p><strong>{sales.length}</strong> attive · <strong>{sales.reduce((sum, booking) => sum + booking.totalGuests, 0)}</strong> partecipanti · <strong>{bookings.length - sales.length}</strong> cancellate</p>
+        <dl>
+          <div><dt>Vendite (EUR)</dt><dd>{formatMoney(vendite, "EUR")}</dd></div>
+          <div><dt>Incassato</dt><dd>{formatMoney(incassato, "EUR")}</dd></div>
+          <div><dt>Da incassare</dt><dd>{formatMoney(daIncassare, "EUR")}</dd></div>
+        </dl>
+      </div>
+    </details>
+  );
+}
+
+type CustomerBooking = { pnr: string; title: string; startsAt: string; status: Reservation["status"] };
+
 function BookingDetail({
   booking: b,
+  customerBookings,
   tour,
   busy,
   save,
   history = [],
 }: {
   booking: Reservation;
+  customerBookings: CustomerBooking[];
   tour: CatalogTour;
   busy: boolean;
   history?: {
@@ -1968,16 +2073,16 @@ function BookingDetail({
   const [adults, setAdults] = useState(b.adults),
     [children, setChildren] = useState(b.children),
     [infants, setInfants] = useState(b.infants);
-  const [status, setStatus] = useState(b.status);
-  const [payment, setPayment] = useState(b.paymentStatus);
+  const [status, setStatus] = useState(bookingState(b.status));
+  const [presence, setPresence] = useState<Reservation["presence"]>(b.presence ?? (b.status === "present" || b.status === "no_show" ? b.status : undefined));
+  const [payment, setPayment] = useState(paymentState(b));
+  const [paidCents, setPaidCents] = useState(amountPaid(b));
+  const [manualTotal, setManualTotal] = useState(b.manualTotalCents);
+  const [quantities, setQuantities] = useState(() => Object.fromEntries(b.categorySnapshot?.map((category) => [category.id, category.quantity]) ?? []));
+  const clientHistory = useRef<HTMLDialogElement>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [notify, setNotify] = useState(false);
   const [slotId, setSlot] = useState(b.slotId);
-  const [seenPayment, setSeenPayment] = useState(b.paymentStatus);
-  if (seenPayment !== b.paymentStatus) {
-    setSeenPayment(b.paymentStatus);
-    setPayment(b.paymentStatus);
-  }
   const [now] = useState(() => Date.now());
   const availableSlots = tour.slots.filter(
     (s) =>
@@ -2109,6 +2214,15 @@ function BookingDetail({
                   <button
                     type="button"
                     className="booking-detail-icon"
+                    aria-label="Storico modifiche"
+                    title="Storico modifiche"
+                    onClick={() => setHistoryOpen(true)}
+                  >
+                    <History size={17} />
+                  </button>
+                  <button
+                    type="button"
+                    className="booking-detail-icon"
                     aria-label="Sposta orario"
                     disabled={b.status === "cancelled"}
                     onClick={() => setActionModal("move")}
@@ -2133,71 +2247,49 @@ function BookingDetail({
                 {b.pnr} · {b.name}
               </h2>
             </div>
-            <button
-              type="button"
-              className="button-secondary booking-edit-desktop"
-              aria-label={
-                editCustomer
-                  ? "Chiudi modifica cliente"
-                  : "Modifica dati cliente"
-              }
-              aria-expanded={editCustomer}
-              onClick={() => setEditCustomer(!editCustomer)}
-            >
-              <Pencil size={15} />
-              <span>Modifica</span>
-            </button>
+            <div className="booking-summary-actions">
+              <button
+                type="button"
+                className="button-secondary booking-edit-desktop"
+                aria-label={
+                  editCustomer
+                    ? "Chiudi modifica cliente"
+                    : "Modifica dati cliente"
+                }
+                aria-expanded={editCustomer}
+                onClick={() => setEditCustomer(!editCustomer)}
+              >
+                <Pencil size={15} />
+                <span>Modifica</span>
+              </button>
+              <button
+                type="button"
+                className="button-secondary booking-history-desktop"
+                aria-label="Storico modifiche"
+                title="Storico modifiche"
+                onClick={() => setHistoryOpen(true)}
+              >
+                <History size={15} />
+              </button>
+            </div>
           </div>
           <p>
             {b.email} · {b.phone}
           </p>
-          <p>
-            {tour.title} · {b.adults} adulti, {b.children} bambini, {b.infants}{" "}
-            infanti
-          </p>
-          <p>
-            {formatMoney(b.totalCents, b.currency)} · sconto{" "}
-            {formatMoney(b.discountCents, b.currency)} · {b.source}
-          </p>
+          <p>{tour.title} · {b.totalGuests} partecipanti · {b.source}</p>
+          {b.minimumContributionCents ? <p>{minimumContributionNote(b.minimumContributionCents)}</p> : null}
+          <dl className="booking-price-breakdown">
+            <div><dt>Costo</dt><dd>{formatMoney(b.subtotalCents, b.currency)}</dd></div>
+            {b.discountCents > 0 && <div><dt>Costo con sconto (−{formatMoney(b.discountCents, b.currency)})</dt><dd>{formatMoney(b.subtotalCents - b.discountCents, b.currency)}</dd></div>}
+            {b.manualTotalCents !== undefined && <div><dt>Prezzo concordato</dt><dd>{formatMoney(b.manualTotalCents, b.currency)}</dd></div>}
+            <div><dt>Totale da pagare</dt><dd>{formatMoney(b.totalCents, b.currency)}</dd></div>
+            <div><dt>Già pagato</dt><dd>{formatMoney(amountPaid(b), b.currency)}</dd></div>
+            <div><dt>{amountPaid(b) > b.totalCents ? "Eccedenza incassata" : "Residuo da pagare"}</dt><dd>{formatMoney(Math.abs(b.totalCents - amountPaid(b)), b.currency)}</dd></div>
+          </dl>
           <div className="flex gap-3">
-            <Chip value={b.status} />
-            <Chip value={b.paymentStatus} />
+            <Chip value={bookingState(b.status)} />
+            <Chip value={paymentState(b)} label={paymentLabels[paymentState(b)]} />
           </div>
-          {b.status === "pending" && b.paymentMethod === "whatsapp" && (
-            <button
-              type="button"
-              className="button-primary"
-              disabled={busy}
-              onClick={() => {
-                if (
-                  window.confirm(
-                    "Il cliente ha inviato il messaggio WhatsApp? La prenotazione passerà in attesa pagamento e non scadrà più automaticamente.",
-                  )
-                )
-                  void save({ pnr: b.pnr, action: "awaiting-payment" });
-              }}
-            >
-              Messaggio ricevuto · in attesa pagamento
-            </button>
-          )}
-          {b.status === "awaiting_payment" &&
-            b.paymentMethod === "whatsapp" && (
-              <button
-                type="button"
-                className="button-primary"
-                disabled={busy}
-                onClick={() => {
-                  if (
-                    window.confirm(
-                      "Il pagamento dell’intero ordine è stato ricevuto?",
-                    )
-                  )
-                    void save({ pnr: b.pnr, action: "settle-order" });
-                }}
-              >
-                Registra saldo dell’ordine
-              </button>
-            )}
         </div>
         {editCustomer && (
           <div className="form-grid">
@@ -2215,52 +2307,27 @@ function BookingDetail({
             />
           </div>
         )}
-        {b.categorySnapshot && (
-          <ul>
-            {b.categorySnapshot
-              .filter((c) => c.quantity)
-              .map((c) => (
-                <li key={c.id}>
-                  {c.quantity} {c.label} ·{" "}
-                  {formatMoney(c.unitPriceCents, b.currency)} per persona
-                </li>
-              ))}
-          </ul>
-        )}
-        {!b.categorySnapshot &&
-          ["cash", "bank_transfer", "whatsapp"].includes(b.paymentMethod) &&
-          b.paymentStatus !== "paid" && (
-            <div className="form-grid">
-              <Field
-                label="Adulti"
-                type="number"
-                min={1}
-                max={100}
-                value={adults}
-                onChange={(v) => setAdults(Number(v))}
-              />
-              <Field
-                label="Bambini"
-                type="number"
-                min={0}
-                max={100}
-                value={children}
-                onChange={(v) => setChildren(Number(v))}
-              />
-              <Field
-                label="Infanti"
-                type="number"
-                min={0}
-                max={100}
-                value={infants}
-                onChange={(v) => setInfants(Number(v))}
-              />
-            </div>
-          )}
+        <fieldset className="grid gap-3" disabled={b.status === "cancelled"}>
+          <legend>Partecipanti</legend>
+          <div className="form-grid booking-participants-grid">
+            {b.categorySnapshot ? b.categorySnapshot.map((category) => (
+              <Field key={category.id} label={category.label} type="number" min={0} max={tour.maxGuests}
+                value={quantities[category.id] ?? 0}
+                onChange={(value) => setQuantities((current) => ({ ...current, [category.id]: Number(value) }))} />
+            )) : (
+              <>
+                <Field label="Adulti" type="number" min={0} max={tour.maxGuests} value={adults} onChange={(value) => setAdults(Number(value))} />
+                <Field label="Bambini" type="number" min={0} max={tour.maxGuests} value={children} onChange={(value) => setChildren(Number(value))} />
+                <Field label="Infanti" type="number" min={0} max={tour.maxGuests} value={infants} onChange={(value) => setInfants(Number(value))} />
+              </>
+            )}
+          </div>
+          <p className="text-sm">Posti aggiungibili a questa partenza: {Math.max(0, Math.min(tour.maxGuests - b.totalGuests, (tour.slots.find((departure) => departure.id === b.slotId)?.capacity ?? 0) - (tour.slots.find((departure) => departure.id === b.slotId)?.reserved ?? 0)))}</p>
+        </fieldset>
         <details className="booking-notes booking-notes-desktop">
           <summary>Note operative{notes ? " · presenti" : ""}</summary>
           <RichTextEditor
-            label="Note operative"
+            label=""
             text={notes}
             html={notesHtml}
             onChange={(html, plain) => {
@@ -2280,120 +2347,72 @@ function BookingDetail({
             }}
           />
         </label>
-        <div className="form-grid booking-status-row">
+        <fieldset className="form-grid booking-status-row" disabled={b.status === "cancelled"}>
           <label>
-            Partecipazione
-            <select
-              className="text-input"
-              value={status}
-              disabled={["pending", "awaiting_payment"].includes(b.status)}
-              onChange={(e) =>
-                setStatus(e.target.value as Reservation["status"])
-              }
-            >
-              {[
-                ...(b.status === "pending" ? ["pending"] : []),
-                ...(b.status === "awaiting_payment"
-                  ? ["awaiting_payment"]
-                  : []),
-                "confirmed",
-                "present",
-                "no_show",
-              ].map((x) => (
-                <option key={x} value={x}>
-                  {labels[x]}
-                </option>
+            Stato prenotazione
+            <select className="text-input" value={status} onChange={(event) => setStatus(event.target.value as typeof status)}>
+              {Object.entries(bookingLabels).filter(([key]) => key !== "cancelled" || b.status === "cancelled").map(([key, label]) => (
+                <option key={key} value={key}>{label}</option>
               ))}
             </select>
           </label>
-          <div className="payment-quick-field">
-            <span>Stato pagamento</span>
-            {payment === "not_required" || payment === "refunded" ? (
-              <p>{labels[payment] || payment}</p>
-            ) : (
-              <div className="payment-quick" role="group" aria-label="Stato pagamento">
-                {(
-                  [
-                    ["pending", "Non pagato", "unpaid"],
-                    ["contacted", "Contattato", "contacted"],
-                    ["paid", "Pagato", "paid"],
-                  ] as const
-                ).map(([value, label, tone]) => {
-                  const pressed =
-                    value === "pending"
-                      ? payment === "pending" || payment === "failed"
-                      : payment === value;
-                  return (
-                    <button
-                      key={value}
-                      type="button"
-                      data-tone={tone}
-                      aria-pressed={pressed}
-                      disabled={busy || b.status === "cancelled"}
-                      onClick={() => {
-                        const previous = payment;
-                        setPayment(value);
-                        void save({
-                          pnr: b.pnr,
-                          action: "update",
-                          paymentStatus: value,
-                        }).then((result) => {
-                          if (!result) setPayment(previous);
-                        });
-                      }}
-                    >
-                      {label}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        </div>
-        <label className="flex gap-3">
-          <input
-            type="checkbox"
-            checked={notify}
-            onChange={(e) => setNotify(e.target.checked)}
-          />
-          Invia notifica al cliente
-        </label>
-        <button
-          type="button"
-          className="button-secondary"
-          onClick={() => setHistoryOpen(true)}
-        >
-          Storico modifiche
-        </button>
+          {status === "confirmed" && <label>
+            Presenza al tour
+            <select className="text-input" value={presence ?? ""} onChange={(event) => setPresence(event.target.value as Reservation["presence"] || undefined)}>
+              <option value="">Da registrare</option>
+              <option value="present">Presente</option>
+              <option value="no_show">Assente</option>
+            </select>
+          </label>}
+          <label>
+            Stato pagamento
+            <select className="text-input" value={payment} onChange={(event) => setPayment(event.target.value as typeof payment)}>
+              {Object.entries(paymentLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+            </select>
+          </label>
+          {payment === "partially_paid" && <label>Somma già pagata ({b.currency ?? "EUR"})
+            <PriceInput cents={paidCents} onChange={(value) => setPaidCents(value ?? 0)} />
+          </label>}
+          <label>Prezzo concordato
+            <PriceInput optional cents={manualTotal} placeholder="Usa il prezzo calcolato" onChange={setManualTotal} />
+          </label>
+        </fieldset>
         <ChangeHistory
           entries={history}
           open={historyOpen}
           onClose={() => setHistoryOpen(false)}
           title={`Storico · ${b.pnr}`}
         />
-        <button
-          className="button-primary booking-save"
-          disabled={busy || b.status === "cancelled"}
-          onClick={() =>
-            save({
-              pnr: b.pnr,
-              action: "update",
-              notes,
-              notesHtml,
-              name,
-              email,
-              phone,
-              ...(!b.categorySnapshot ? { adults, children, infants } : {}),
-              ...(!["pending", "awaiting_payment"].includes(b.status)
-                ? { status }
-                : {}),
-              paymentStatus: payment,
-              notify,
-            })
-          }
-        >
-          Salva aggiornamenti
-        </button>
+        <div className="booking-save-row">
+          <button
+            className="button-primary booking-save"
+            disabled={busy || b.status === "cancelled"}
+            onClick={async () => {
+              const result = await save({
+                pnr: b.pnr, action: "update", notes, notesHtml, status, notify,
+                ...(name !== b.name ? { name } : {}),
+                ...(email !== b.email ? { email } : {}),
+                ...(phone !== b.phone ? { phone } : {}),
+                presence: status === "confirmed" ? presence ?? null : undefined,
+                ...(b.categorySnapshot ? { quantities } : { adults, children, infants }),
+                manualTotalCents: manualTotal ?? null,
+                ...(payment !== paymentState(b) || (payment === "partially_paid" && paidCents !== amountPaid(b))
+                  ? { paymentStatus: payment, paidCents } : {}),
+              }) as Reservation | null;
+              if (result) {
+                setPayment(paymentState(result));
+                setPaidCents(amountPaid(result));
+                setNotify(false);
+              }
+            }}
+          >
+            Salva aggiornamenti
+          </button>
+          <label className="booking-notify-save flex gap-3">
+            <input type="checkbox" checked={notify} onChange={(event) => setNotify(event.target.checked)} />
+            <span>Invia l’email «Modifica cliente» al salvataggio</span>
+          </label>
+        </div>
       </div>
       <aside className="booking-side">
         {b.status === "cancelled" && b.refundStatus === "manual" && (
@@ -2433,7 +2452,7 @@ function BookingDetail({
             className="button-secondary"
             disabled={
               busy ||
-              b.status !== "confirmed" ||
+              b.status === "cancelled" ||
               !daySlots.some((s) => s.id === slotId)
             }
             onClick={() => save({ pnr: b.pnr, action: "move", slotId })}
@@ -2454,7 +2473,36 @@ function BookingDetail({
             </button>
           </div>
         </details>
+        <button type="button" className="card p-6 booking-client-history-trigger" onClick={() => clientHistory.current?.showModal()}>
+          Storico prenotazioni del cliente <ChevronDown size={16} />
+        </button>
       </aside>
+      <dialog ref={clientHistory} className="booking-client-history" aria-labelledby="booking-client-history-title"
+        onClick={(event) => {
+          if (event.target === event.currentTarget) clientHistory.current?.close();
+        }}>
+        <div>
+          <header className="flex items-center justify-between gap-3">
+            <h2 className="display-md" id="booking-client-history-title">Prenotazioni di {b.name}</h2>
+            <button type="button" className="admin-modal-close" aria-label="Chiudi lo storico" onClick={() => clientHistory.current?.close()}><X size={18} /></button>
+          </header>
+          {(["Future", "Passate"] as const).map((group) => {
+            const upcoming = group === "Future";
+            const rows = customerBookings.filter((entry) => (Date.parse(entry.startsAt) >= now) === upcoming)
+              .sort((a, b) => upcoming ? a.startsAt.localeCompare(b.startsAt) : b.startsAt.localeCompare(a.startsAt));
+            return (
+              <section key={group} className="grid gap-2">
+                <h3 className="font-bold">{group}</h3>
+                {rows.length ? <ul>{rows.map((entry) => (
+                  <li key={entry.pnr}><Link href={`/admin/prenotazioni/${entry.pnr}`} onClick={() => clientHistory.current?.close()}>
+                    <strong>{entry.title}</strong><span>{time(entry.startsAt)} · {entry.pnr} · {bookingLabels[bookingState(entry.status)]}</span>
+                  </Link></li>
+                ))}</ul> : <p>Nessuna prenotazione.</p>}
+              </section>
+            );
+          })}
+        </div>
+      </dialog>
       {actionModal && (
         <div
           className="booking-action-modal"
@@ -2497,12 +2545,11 @@ function BookingDetail({
                   className="button-primary booking-action-modal-submit"
                   disabled={
                     busy ||
-                    b.status !== "confirmed" ||
+                    b.status === "cancelled" ||
                     !daySlots.some((s) => s.id === slotId)
                   }
                   onClick={async () => {
-                    await save({ pnr: b.pnr, action: "move", slotId });
-                    setActionModal(null);
+                    if (await save({ pnr: b.pnr, action: "move", slotId })) setActionModal(null);
                   }}
                 >
                   Sposta e notifica
@@ -2514,8 +2561,7 @@ function BookingDetail({
                   }
                   className="button-primary booking-action-modal-submit"
                   onClick={async () => {
-                    await save({ pnr: b.pnr, action: "cancel", reason });
-                    setActionModal(null);
+                    if (await save({ pnr: b.pnr, action: "cancel", reason })) setActionModal(null);
                   }}
                 >
                   Cancella e notifica
@@ -2859,8 +2905,7 @@ function TourEditor({
             className="button-primary"
             disabled={
               busy ||
-              coverUploading ||
-              t.paymentMethods?.length === 0
+              coverUploading
             }
             onClick={persistTour}
           >
@@ -2938,23 +2983,23 @@ function SettingsEditor({
       <div className="form-grid">
         {field(
           "cancellationHours",
-          "Rimborso automatico: ore di cancellazione gratuita",
+          "Rimborso integrale (ore di anticipo)",
         )}
         {field(
           "lateRefundPercent",
-          "Rimborso automatico dopo il termine (%)",
+          "Rimborso dopo il termine (%)",
         )}
       </div>
       <p className="text-sm settings-help-desktop">
         Le ore e la percentuale restano usate solo per calcolo rimborso e
         spostamento. La scadenza WhatsApp vale solo per le prenotazioni ancora
-        «Nuove»: se entro quel tempo non passano in «In attesa pagamento», i
+        «Prenotato»: se entro quel tempo non vengono gestite, i
         posti si liberano e parte l’email di prenotazione scaduta. Listino
         last-minute in <Link href="/admin/last-minute">Last minute</Link>. Testi
         email in <Link href="/admin/pre-tour">Email</Link>.
       </p>
       <p className="text-sm settings-help-mobile">
-        Ore/% solo per rimborso automatico. WhatsApp sulle «Nuove»: se scadono,
+        Ore e percentuale per calcolare il rimborso. WhatsApp sulle prenotazioni nuove: se scadono,
         posti liberi + email. Listino in{" "}
         <Link href="/admin/last-minute">Last minute</Link>, testi in{" "}
         <Link href="/admin/pre-tour">Email</Link>.

@@ -6,6 +6,7 @@ import {
   normalizeSettings,
   renderEmailTemplate,
 } from "./email-templates";
+import { amountPaid } from "./booking-states";
 import type { PlatformState, Reservation } from "./model";
 
 function enqueueExpiredEmail(state: PlatformState, booking: Reservation) {
@@ -42,7 +43,7 @@ function enqueueExpiredEmail(state: PlatformState, booking: Reservation) {
     fecha,
     hora,
     persone,
-    totale: `${(booking.totalCents / 100).toFixed(2)} ${booking.currency ?? "EUR"}`,
+    totale: `${Math.round(booking.totalCents / 100)} ${booking.currency ?? "EUR"}`,
     incontro: tour?.meetingPoint || "",
     indirizzo: tour?.meetingAddress || "",
     mappa: tour?.mapUrl || "",
@@ -59,12 +60,12 @@ function enqueueExpiredEmail(state: PlatformState, booking: Reservation) {
       "La prenotazione è scaduta perché non abbiamo ricevuto il tuo messaggio WhatsApp entro i tempi indicati.",
     nota: "",
     cancellazione: "",
-    rimborso: "0.00 EUR",
+    rimborso: "0 EUR",
     customerSubject: "Prenotazione scaduta",
     uwtTour: tour?.title || booking.tourSlug,
     cantidad: String(booking.adults),
     ninos: String(booking.children),
-    totalPagar: `${(booking.totalCents / 100).toFixed(2)} ${booking.currency ?? "EUR"}`,
+    totalPagar: `${Math.round(booking.totalCents / 100)} ${booking.currency ?? "EUR"}`,
     affiliate: booking.affiliateCode || "—",
     afiliado: booking.affiliateCode || "",
     adulti: String(booking.adults),
@@ -89,6 +90,8 @@ function enqueueExpiredEmail(state: PlatformState, booking: Reservation) {
     type: "email",
     bookingPnr: booking.pnr,
     to: booking.email,
+    from: template.from,
+    bcc: template.recipients?.filter((address) => address.toLowerCase() !== booking.email.toLowerCase()).join(","),
     subject: renderEmailTemplate(template.subject, vars),
     text: renderEmailTemplate(template.text, vars),
     html: renderEmailTemplate(template.html, htmlVars),
@@ -107,11 +110,14 @@ export function releaseExpired(state: PlatformState, now = Date.now()) {
   );
   if (!expired.size) return;
   const cancelled = new Set<string>();
+  const changedOrders = new Set<string>();
   for (const booking of state.bookings) {
     if (
       booking.status !== "pending" ||
+      booking.whatsappHold === false ||
       booking.paymentMethod !== "whatsapp" ||
-      booking.paymentStatus === "paid" ||
+      booking.totalCents <= 0 ||
+      amountPaid(booking) > 0 ||
       !expired.has(booking.orderId)
     )
       continue;
@@ -124,7 +130,12 @@ export function releaseExpired(state: PlatformState, now = Date.now()) {
     booking.cancellationReason =
       "Prenotazione scaduta: messaggio WhatsApp non ricevuto entro i tempi";
     cancelled.add(booking.pnr);
+    changedOrders.add(booking.orderId);
     enqueueExpiredEmail(state, booking);
+  }
+  for (const order of state.orders) {
+    if (changedOrders.has(order.id))
+      order.totalCents = state.bookings.filter((booking) => booking.orderId === order.id && booking.status !== "cancelled").reduce((sum, booking) => sum + booking.totalCents, 0);
   }
   for (const job of state.jobs) {
     if (

@@ -14,7 +14,7 @@ type HighlightRow = {
   index?: number;
 };
 
-export function TourHighlights({ items, editable = false }: { items: HighlightRow[]; editable?: boolean }) {
+export function TourHighlights({ items, editable = false, onRemovePhoto }: { items: HighlightRow[]; editable?: boolean; onRemovePhoto?: (row: number, index: number) => void }) {
   const titleId = useId();
   const [open, setOpen] = useState<{
     row: number;
@@ -83,8 +83,8 @@ export function TourHighlights({ items, editable = false }: { items: HighlightRo
             {item.images.length > 0 && (
               <div className={styles.highlightThumbs}>
                 {item.images.slice(0, 4).map((src, index) => (
+                  <div key={`${item.text}-${src}-${index}`} className="relative">
                   <button
-                    key={`${item.text}-${src}-${index}`}
                     type="button"
                     className={styles.highlightThumb}
                     aria-label={`Apri foto ${index + 1}: ${item.text}`}
@@ -101,6 +101,8 @@ export function TourHighlights({ items, editable = false }: { items: HighlightRo
                       className="object-cover"
                     />
                   </button>
+                  {onRemovePhoto && <button type="button" className="tour-photo-remove" aria-label={`Rimuovi foto ${index + 1} della tappa`} onClick={() => onRemovePhoto(item.index ?? row, index)}><X size={12} /></button>}
+                  </div>
                 ))}
               </div>
             )}

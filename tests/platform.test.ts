@@ -225,7 +225,7 @@ test("awaiting_payment holds do not expire automatically", async () => {
     b.paymentStatus = "failed";
   });
 });
-test("public mixed checkout confirms zero-price items and expires only unpaid seats", async () => {
+test("mixed checkout acknowledges all items and only expires held seats awaiting WhatsApp payment", async () => {
   const freeTour = "free-checkout-fixture";
   const freeSlot = "free-checkout-fixture-1";
   await transaction((s) => {
@@ -252,17 +252,17 @@ test("public mixed checkout confirms zero-price items and expires only unpaid se
   const receipt = await orderConfirmation(order.token);
   assert.equal(order.totalCents, 2900);
   assert.equal(Date.parse(order.expiresAt) - Date.parse(order.createdAt), 90 * 60000);
-  assert.deepEqual(receipt.bookings.map((booking) => booking.status), ["pending", "confirmed"]);
+  assert.deepEqual(receipt.bookings.map((booking) => booking.status), ["pending", "pending"]);
   const state = await readState();
   const freeBooking = state.bookings.find((booking) => booking.pnr === order.pnrs[1])!;
   assert.match(state.jobs.find((job) =>
     job.bookingPnr === freeBooking.pnr && job.to === freeBooking.email,
-  )!.text!, /via WhatsApp/);
-  assert.ok(state.jobs.every((job) => job.bookingPnr !== order.pnrs[0]));
+  )!.text!, /Abbiamo ricevuto/);
+  assert.ok(state.jobs.some((job) => job.bookingPnr === order.pnrs[0] && job.key.includes(":Ricevuta:")));
   releaseExpired(state, Date.parse(order.expiresAt) + 1);
   const paidSlot = state.tours[0].slots.find(({ id }) => id === normal.items[0].slotId)!;
   assert.equal(paidSlot.reserved, 0);
-  assert.equal(freeBooking.status, "confirmed");
+  assert.equal(freeBooking.status, "pending");
   assert.equal(state.tours.find((t) => t.slug === freeTour)!.slots.find(({ id }) => id === freeSlot)!.reserved, 2);
   releaseExpired(state, Date.parse(order.expiresAt) + 1);
   assert.equal(paidSlot.reserved, 0);
@@ -519,4 +519,26 @@ test("cash refunds are handed to staff rather than sent to Stripe", async () => 
     s.jobs.filter((j) => j.type === "refund" && j.bookingPnr === b.pnr).length,
     0,
   );
+});
+
+test("the snapped three-band policy refunds the amount received, including a partial payment", async () => {
+  for (const [hoursBefore, expected] of [[72, 1500], [24, 750], [4, 0]]) {
+    await transaction((state) => {
+      const tour = state.tours.find(({ id }) => id === "old-town")!;
+      const slot = tour.slots.find(({ id }) => id === "old-town-2")!;
+      slot.startsAt = new Date(Date.now() + hoursBefore * 3600000).toISOString();
+      slot.endsAt = new Date(Date.parse(slot.startsAt) + 7200000).toISOString();
+      tour.refundBands = { fullHours: 48, halfHours: 12, zeroHours: 0 };
+    });
+    const order = await createOrder(input("old-town-2"), randomUUID());
+    await transaction((state) => {
+      const booking = state.bookings.find(({ pnr }) => pnr === order.pnrs[0])!;
+      booking.paymentStatus = "partially_paid";
+      booking.paidCents = 1500;
+      state.tours.find(({ id }) => id === "old-town")!.refundBands = { fullHours: 2, halfHours: 1, zeroHours: 0 };
+    });
+    const cancelled = await cancelReservation(order.pnrs[0], "Collaudo della policy", "qa-staff");
+    assert.equal(cancelled.refundCents, expected);
+    assert.equal(cancelled.refundStatus, expected ? "manual" : undefined);
+  }
 });

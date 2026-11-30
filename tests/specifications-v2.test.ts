@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { initialState } from "../src/lib/platform/store";
+import { minimumContribution } from "../src/lib/tour-rules";
 import { quote } from "../src/lib/platform/booking";
 import { applySpecifications } from "../src/lib/platform/specifications";
 import {
@@ -121,7 +122,7 @@ test("missing dynamic categories and mixed currency carts cannot reach checkout"
     /valute diverse/,
   );
 });
-test("free group contact, fixed amount and threshold are configurable", () => {
+test("Free Tour minimum contribution uses the configured threshold and does not change prices", () => {
   const { t } = fixture();
   t.isFreeTour = true;
   t.freeGroupLimit = 8;
@@ -130,20 +131,49 @@ test("free group contact, fixed amount and threshold are configurable", () => {
     selectedPrices(t, [{ categoryId: "adults", quantity: 8 }]).subtotalCents,
     0,
   );
-  assert.throws(
-    () => selectedPrices(t, [{ categoryId: "adults", quantity: 9 }]),
-    /8 persone/,
-  );
-  t.freeGroupMode = "fixed";
+  assert.equal(minimumContribution(t, 8), 0);
+  assert.equal(minimumContribution(t, 9), 1200);
   t.freeGroupPriceCents = 1500;
   assert.equal(
     selectedPrices(t, [{ categoryId: "adults", quantity: 9 }]).subtotalCents,
-    13500,
+    0,
   );
-  t.freeGroupMode = "none";
+  assert.equal(minimumContribution(t, 9), 1500);
   assert.equal(
     selectedPrices(t, [{ categoryId: "adults", quantity: 20 }]).subtotalCents,
     0,
+  );
+});
+test("Free Tour group threshold ignores categories flagged displayFree", () => {
+  const { t } = fixture();
+  t.isFreeTour = true;
+  t.freeGroupLimit = 6;
+  t.freeGroupPriceCents = 1200;
+  t.priceCategories = [
+    { id: "adults", label: "Adulti", priceCents: 0, minAge: 20 },
+    { id: "teens", label: "Ragazzi", priceCents: 0, minAge: 13, maxAge: 19 },
+    {
+      id: "under6",
+      label: "Bambini sotto i 6 anni",
+      priceCents: 0,
+      minAge: 0,
+      maxAge: 5,
+      displayFree: true,
+    },
+  ];
+  const party = [
+    { categoryId: "adults", quantity: 4 },
+    { categoryId: "teens", quantity: 2 },
+    { categoryId: "under6", quantity: 4 },
+  ];
+  assert.equal(minimumContribution(t, 10, party), 0);
+  assert.equal(
+    minimumContribution(t, 10, [
+      { categoryId: "adults", quantity: 5 },
+      { categoryId: "teens", quantity: 2 },
+      { categoryId: "under6", quantity: 4 },
+    ]),
+    1200,
   );
 });
 test("commission rule specificity, fixed per person and package percentages are calculated independently", () => {

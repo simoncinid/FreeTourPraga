@@ -30,7 +30,7 @@ async function call(path, body, method = body ? "POST" : "GET") {
   return JSON.parse(text);
 }
 const money = (cents, currency) =>
-  new Intl.NumberFormat("it-IT", { style: "currency", currency })
+  new Intl.NumberFormat("it-IT", { style: "currency", currency, minimumFractionDigits: 0, maximumFractionDigits: 0 })
     .format(cents / 100)
     .replace(/\s+/g, " ");
 async function verify(priceCents, currency) {

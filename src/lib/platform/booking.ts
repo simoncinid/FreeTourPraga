@@ -15,6 +15,9 @@ import {
 } from "./security";
 import type { Job, Order, PlatformState, Reservation } from "./model";
 import { contentWhatsapp, siteContent } from "./content";
+import { bookingTourCode } from "../tour-code";
+import { amountPaid, fullyPaid } from "./booking-states";
+import { multiTourDiscounts } from "./multi-tour-discount";
 import { formatMoney } from "../format";
 import { site } from "../site";
 import { reservationIcs } from "./calendar";
@@ -26,6 +29,8 @@ import {
   cancellationNote,
   freeTourNote,
   isFreeTour,
+  minimumContribution,
+  minimumContributionNote,
   tourPrices,
 } from "../tour-rules";
 import {
@@ -52,15 +57,17 @@ export function noteLowSeats(s: PlatformState, lines: string[]) {
     s.notices.unshift({ id: randomUUID(), text, at: now });
   }
   s.notices = s.notices.slice(0, 80);
-  const to = bookingAdminRecipients();
+  const template = s.settings.emailTemplates.lowSeats;
+  const to = template.recipients?.join(",") || bookingAdminRecipients();
   if (!to) return;
   enqueue(s, {
     key: `low-seats:${fresh[0]}`,
     type: "email",
     to,
-    subject: "Posti in esaurimento",
-    text: fresh.join("\n"),
-    html: `<p>${fresh.map((line) => line.replaceAll("&", "&amp;").replaceAll("<", "&lt;")).join("<br>")}</p>`,
+    from: template.from,
+    subject: template.subject,
+    text: renderEmailTemplate(template.text, { dettagli: fresh.join("\n") }),
+    html: renderEmailTemplate(template.html, { dettagli: fresh.map(escapeHtml).join("<br>") }),
     runAt: now,
   });
 }
@@ -117,11 +124,7 @@ function pragueDateParts(iso: string) {
 }
 function formatTotalPagar(b: Reservation) {
   const currency = b.currency ?? "EUR";
-  const amount = b.totalCents / 100;
-  const formatted =
-    currency === "CZK"
-      ? String(Math.round(amount))
-      : amount.toFixed(2).replace(/\.00$/, "");
+  const formatted = String(Math.round(b.totalCents / 100));
   return `${formatted} ${currency}`;
 }
 /** Allinea CF7: Cantidad ≈ adulti/fasce paganti, Niños ≈ minori. */
@@ -157,13 +160,17 @@ export function notification(s: PlatformState, b: Reservation, kind: string) {
   const calendarUrl = `${site.url}/api/calendar/booking/${b.pnr}?manage=${bookingManagementProof(b.id, b.pnr)}`;
   const paymentLine =
     b.status === "cancelled"
-      ? b.paymentStatus === "refunded"
+      ? b.refundStatus === "succeeded" || b.paymentStatus === "refunded"
         ? "Rimborso effettuato."
         : b.refundCents
           ? "Prenotazione cancellata. Il team gestirà il rimborso previsto."
           : "Prenotazione cancellata: nessun pagamento da effettuare."
-      : b.paymentStatus === "paid"
+      : fullyPaid(b)
         ? "Pagamento ricevuto."
+        : amountPaid(b) > 0
+          ? `Acconto ricevuto: ${formatMoney(amountPaid(b), b.currency)}. Saldo: ${formatMoney(Math.max(0, b.totalCents - amountPaid(b)), b.currency)}.`
+        : b.minimumContributionCents
+          ? "Prenotazione senza pagamento online."
         : b.totalCents === 0
           ? "Nessun pagamento richiesto."
           : b.paymentMethod === "ota"
@@ -197,7 +204,7 @@ export function notification(s: PlatformState, b: Reservation, kind: string) {
       : `${b.adults} adulti + ${b.children} minori (+ ${b.infants} infants)`,
     cantidad: pax.cantidad,
     ninos: pax.ninos,
-    totale: `${(b.totalCents / 100).toFixed(2)} ${b.currency ?? "EUR"}`,
+    totale: `${Math.round(b.totalCents / 100)} ${b.currency ?? "EUR"}`,
     rimborso: formatMoney(b.refundCents ?? 0, b.currency ?? "EUR"),
     totalPagar: formatTotalPagar(b),
     incontro: tour.meetingPoint,
@@ -220,7 +227,7 @@ export function notification(s: PlatformState, b: Reservation, kind: string) {
     afiliado,
     email: b.email,
     telefono: b.phone,
-    note: b.notes || "",
+    note: [b.notes, b.minimumContributionCents ? minimumContributionNote(b.minimumContributionCents) : ""].filter(Boolean).join(" · "),
     adulti: pax.cantidad,
     minori: pax.ninos,
   };
@@ -233,9 +240,6 @@ export function notification(s: PlatformState, b: Reservation, kind: string) {
     ]),
   );
   const template = customerTemplateForKind(settings.emailTemplates, kind);
-  const presenceNotice =
-    "Il nostro team ti contatterà via WhatsApp per chiederti di confermare la tua presenza.";
-  const presenceHtml = `<p style="padding:12px;background:#edf5f8"><strong>${presenceNotice}</strong></p>`;
   let text = renderEmailTemplate(
     template.text.replaceAll("EUR {totale}", "{totale}"),
     vars,
@@ -259,25 +263,27 @@ export function notification(s: PlatformState, b: Reservation, kind: string) {
     type: "email",
     bookingPnr: b.pnr,
     to: b.email,
+    from: template.from,
+    bcc: template.recipients?.filter((address) => address.toLowerCase() !== b.email.toLowerCase()).join(","),
     subject: renderEmailTemplate(template.subject, vars),
-    text: kind === "Confermata" ? `${presenceNotice}\n\n${text}` : text,
-    html:
-      kind === "Confermata"
-        ? /<body\b[^>]*>/i.test(html)
-          ? html.replace(/<body\b[^>]*>/i, (tag) => tag + presenceHtml)
-          : presenceHtml + html
-        : html,
+    text,
+    html,
     calendar: reservationIcs(s, b),
     runAt: new Date().toISOString(),
   });
-  const adminTo = bookingAdminRecipients();
-  if (adminTo && kind === "Confermata") {
+  const adminTemplate = settings.emailTemplates.admin;
+  const adminTo = adminTemplate.recipients?.join(",") || bookingAdminRecipients();
+  const cancelAdminTo = settings.emailTemplates.adminCancelled.recipients?.join(",") || bookingAdminRecipients();
+  if (adminTo &&
+      (kind === "Confermata" || (kind === "Ricevuta" && b.paymentMethod !== "whatsapp")) &&
+      !s.jobs.some((job) => job.bookingPnr === b.pnr && job.key.startsWith("email-admin:") && /:(Ricevuta|Confermata):/.test(job.key))) {
     // Oggetto/corpo dal gestionale (default CF7/UWT). Non hardcodare: altrimenti «Salva testi email» non ha effetto.
     enqueue(s, {
       key: `email-admin:${b.pnr}:${kind}:${randomUUID()}`,
       type: "email",
       bookingPnr: b.pnr,
       to: adminTo,
+      from: adminTemplate.from,
       subject: renderEmailTemplate(
         settings.emailTemplates.admin.subject || UWT_ADMIN_SUBJECT,
         vars,
@@ -292,7 +298,7 @@ export function notification(s: PlatformState, b: Reservation, kind: string) {
       runAt: new Date().toISOString(),
     });
   } else if (
-    adminTo &&
+    cancelAdminTo &&
     (kind === "Cancellata" || kind === "Cancellata e rimborso richiesto")
   ) {
     const cancelAdminSubject = `Cancellazione freetourpraga.com italiano · ${b.pnr}`;
@@ -326,13 +332,16 @@ export function notification(s: PlatformState, b: Reservation, kind: string) {
           `--`,
           `Nota operativa: oggetto diverso da «${UWT_ADMIN_SUBJECT}» per non creare una nuova prenotazione in UWT.`,
         ].join("\n");
+    const cancelTemplate = settings.emailTemplates.adminCancelled;
     enqueue(s, {
       key: `email-admin:${b.pnr}:${kind}:${randomUUID()}`,
       type: "email",
       bookingPnr: b.pnr,
-      to: adminTo,
-      subject: cancelAdminSubject,
-      text: cancelAdminText,
+      to: cancelAdminTo,
+      from: cancelTemplate.from,
+      subject: renderEmailTemplate(cancelTemplate.subject, vars),
+      text: renderEmailTemplate(cancelTemplate.text, { ...vars, dettagli: cancelAdminText }),
+      html: renderEmailTemplate(cancelTemplate.html, { ...htmlVars, dettagli: escapeHtml(cancelAdminText) }),
       runAt: new Date().toISOString(),
     });
   }
@@ -370,6 +379,11 @@ export function quote(
     throw new HttpError(400, "Prenota separatamente i tour con valute diverse");
   if (input.affiliateCode && !resolveAffiliate(s, input.affiliateCode))
     throw new HttpError(400, "Codice affiliato non valido");
+  if (new Set(input.items.map((x) => x.slotId)).size !== input.items.length)
+    throw new HttpError(
+      400,
+      "Unisci i partecipanti della stessa partenza in una sola voce",
+    );
   const prices = input.items.map((item) => {
     const { tour, slot } = slotFor(s, item);
     const startsAt = new Date(slot.startsAt).getTime();
@@ -403,12 +417,13 @@ export function quote(
       throw new HttpError(400, "Seleziona le categorie del tour");
     const guests =
       categoryPrices?.totalGuests ?? item.adults + item.children + item.infants;
-    if (
-      isFreeTour(tour) &&
-      tour.freeGroupMode === "contact" &&
-      guests > (tour.freeGroupLimit ?? 6)
-    )
-      throw new HttpError(400, freeTourNote(tour));
+    const minimumContributionCents = minimumContribution(
+      tour,
+      guests,
+      item.participants,
+    );
+    if (minimumContributionCents && item.acceptedMinimumContributionCents !== minimumContributionCents)
+      throw new HttpError(400, `Accetta l’offerta minima aggiornata per ${tour.title}.`);
     if (guests < 1)
       throw new HttpError(400, "Seleziona almeno un partecipante");
     if (guests > tour.maxGuests)
@@ -418,7 +433,7 @@ export function quote(
       );
     if (guests > slot.capacity - slot.reserved)
       throw new HttpError(409, `Posti insufficienti per ${tour.title}`);
-    const units = tourPrices(tour, guests);
+    const units = tourPrices(tour, guests, item.participants);
     let unitAdult = units.adult;
     let unitChild = units.child;
     let unitInfant = units.infant;
@@ -431,7 +446,7 @@ export function quote(
       0,
     );
     const lastMinutePercent =
-      tour.onlineDiscounts !== false &&
+      !isFreeTour(tour) && tour.onlineDiscounts !== false &&
       settings.lastMinuteEnabled &&
       settings.lastMinuteDiscountPercent > 0 &&
       !units.fixedGroup &&
@@ -466,7 +481,8 @@ export function quote(
       currency: tour.currency ?? "EUR",
       categorySnapshot: categoryPrices?.snapshot,
       subtotalCents,
-      fixedGroup: units.fixedGroup,
+      minimumContributionCents: minimumContributionCents || undefined,
+      discountEligible: !isFreeTour(tour) && tour.onlineDiscounts !== false,
       paymentMethods: paymentMethodsFor(tour),
       paymentInstructions: paymentMethodsFor(tour).includes("bank_transfer")
         ? tour.paymentInstructions
@@ -476,32 +492,31 @@ export function quote(
       unitChildCents: unitChild,
       unitInfantCents: unitInfant,
       lastMinuteApplied,
-      cancellationHours: tour.cancellationHours ?? settings.cancellationHours,
+      refundBands: tour.refundBands,
+      cancellationHours: tour.refundBands?.fullHours ?? tour.cancellationHours ?? settings.cancellationHours,
       lateRefundPercent: tour.lateRefundPercent ?? settings.lateRefundPercent,
       cancellationClause: cancellationNote(tour, settings),
       bookingNote: isFreeTour(tour)
-        ? freeTourNote(tour)
+        ? minimumContributionCents ? minimumContributionNote(minimumContributionCents) : freeTourNote(tour)
         : lastMinuteApplied
           ? `Tariffa last-minute attiva (−${settings.lastMinuteDiscountPercent}% entro ${settings.lastMinuteHours} ore dalla partenza).`
           : "",
     };
   });
-  const paidTours = new Set(
-    prices
-      .filter((item) => item.subtotalCents > 0 && !item.fixedGroup)
-      .map((item) => item.tourSlug),
-  );
-  return prices.map(({ fixedGroup, ...item }) => {
-    const discountCents =
-      !fixedGroup && paidTours.size >= settings.minimumTours
-        ? Math.round((item.subtotalCents * settings.multiTourPercent) / 100)
-        : 0;
-    return {
-      ...item,
-      discountCents,
-      totalCents: item.subtotalCents - discountCents,
-    };
-  });
+  const discounts = multiTourDiscounts(prices, settings);
+  return prices.map((item, index) => ({
+    ...item,
+    discountCents: discounts[index],
+    totalCents: item.subtotalCents - discounts[index],
+  }));
+}
+
+function nextBookingCode(state: PlatformState, tour: PlatformState["tours"][number]) {
+  const code = bookingTourCode(tour);
+  const last = state.bookingSequence ?? state.bookings.reduce((max, booking) =>
+    Math.max(max, Number(/^FTP-[A-Z]{2}-(\d+)$/.exec(booking.pnr)?.[1] ?? 0)), 0);
+  state.bookingSequence = last + 1;
+  return `FTP-${code}-${String(state.bookingSequence).padStart(7, "0")}`;
 }
 export async function createOrder(
   input: CheckoutInput | z.infer<typeof publicCheckoutSchema>,
@@ -517,11 +532,6 @@ export async function createOrder(
         throw new HttpError(409, "Chiave richiesta già utilizzata");
       return { ...previous };
     }
-    if (new Set(input.items.map((x) => x.slotId)).size !== input.items.length)
-      throw new HttpError(
-        400,
-        "Unisci i partecipanti della stessa partenza in una sola voce",
-      );
     const prices = quote(s, input);
     if (new Set(prices.map((p) => p.currency)).size > 1)
       throw new HttpError(
@@ -530,7 +540,7 @@ export async function createOrder(
       );
     for (const item of prices) {
       const { tour } = slotFor(s, item);
-      if (method && !paymentMethodsFor(tour).includes(method))
+      if (method && !paymentMethodsFor(tour).includes(method) && !(method === "cash" && source.startsWith("manual:")))
         throw new HttpError(
           400,
           `Metodo di pagamento non disponibile per ${tour.title}. Prenota separatamente tour senza metodi in comune.`,
@@ -546,6 +556,7 @@ export async function createOrder(
       currency: prices[0].currency,
       key,
       fingerprint,
+      discountRules: { minimumTours: s.settings.minimumTours, multiTourPercent: s.settings.multiTourPercent },
       pnrs: [],
       token,
       totalCents,
@@ -571,7 +582,7 @@ export async function createOrder(
       const b: Reservation = {
         ...item,
         id: randomUUID(),
-        pnr: `FTP-${secretToken().slice(0, 10).toUpperCase()}`,
+        pnr: nextBookingCode(s, tour),
         orderId: order.id,
         name: input.name,
         email: input.email,
@@ -579,13 +590,11 @@ export async function createOrder(
         notes: input.notes,
         notesHtml: "notesHtml" in input ? input.notesHtml : undefined,
         paymentMethod: pending ? "whatsapp" : (method ?? "cash"),
+        whatsappHold: pending ? true : undefined,
         paymentInstructions:
           method === "bank_transfer" ? tour.paymentInstructions : undefined,
-        paymentStatus:
-          pending || (method === "bank_transfer" && item.totalCents > 0)
-            ? "pending"
-            : "not_required",
-        status: pending ? "pending" : "confirmed",
+        paymentStatus: "pending",
+        status: "pending",
         source,
         affiliateCode: affiliate?.code || "",
         ...commissionFor(
@@ -606,6 +615,7 @@ export async function createOrder(
         lastMinuteApplied: item.lastMinuteApplied,
         policy: {
           cancellationHours: item.cancellationHours,
+          refundBands: item.refundBands,
           lateRefundPercent: item.lateRefundPercent,
           cancellationClause: item.cancellationClause,
         },
@@ -613,13 +623,28 @@ export async function createOrder(
       };
       s.bookings.push(b);
       order.pnrs.push(b.pnr);
-      if (!pending && !["civitatis", "getyourguide"].includes(source))
-        notification(s, b, "Confermata");
+      if (!["civitatis", "getyourguide"].includes(source))
+        notification(s, b, "Ricevuta");
     }
     audit(s, source, "booking.create", order.id);
     return { ...order };
   });
 }
+function refundAmount(booking: Reservation, startsAt: string, settings: PlatformState["settings"], now = Date.now()) {
+  const hours = (Date.parse(startsAt) - now) / 3600000;
+  const bands = booking.policy?.refundBands;
+  const percent = hours >= (bands?.fullHours ?? booking.policy?.cancellationHours ?? settings.cancellationHours)
+    ? 100
+    : bands ? (hours >= bands.halfHours ? 50 : 0)
+      : booking.policy?.lateRefundPercent ?? settings.lateRefundPercent;
+  return Math.round(amountPaid(booking) * percent / 100);
+}
+
+function canCustomerMove(booking: Reservation) {
+  return !booking.presence && (booking.status === "confirmed" ||
+    (booking.status === "pending" && booking.paymentMethod !== "whatsapp"));
+}
+
 export async function cancelReservation(
   pnr: string,
   reason: string,
@@ -635,36 +660,29 @@ export async function cancelReservation(
     if (!b) throw new HttpError(404, "Prenotazione non trovata");
     if (proof !== undefined) requireBookingManagement(s, pnr, proof);
     if (b.status === "cancelled") return b;
-    if (proof !== undefined && ["present", "no_show"].includes(b.status))
+    if (proof !== undefined && (b.presence || ["present", "no_show"].includes(b.status)))
       throw new HttpError(
         409,
         "La prenotazione è già stata registrata in presenza: contatta lo staff.",
       );
     const { slot } = slotFor(s, b);
-    if (proof !== undefined && new Date(slot.startsAt).getTime() <= Date.now())
-      throw new HttpError(409, "Il tour è già iniziato: contatta lo staff.");
+    if (proof !== undefined) {
+      const leadMs = Date.parse(slot.startsAt) - Date.now();
+      if (leadMs <= 0) throw new HttpError(409, "Il tour è già iniziato: contatta lo staff.");
+      if (leadMs < (b.policy?.refundBands?.zeroHours ?? 0) * 3600000)
+        throw new HttpError(409, "Il termine per cancellare online è scaduto: contatta lo staff.");
+    }
     if (
       proof !== undefined &&
       !["confirmed", "pending", "awaiting_payment"].includes(b.status)
     )
       throw new HttpError(409, "Questa prenotazione non è più cancellabile.");
     const settings = normalizeSettings(s.settings);
-    const free =
-      new Date(slot.startsAt).getTime() - Date.now() >=
-      (b.policy?.cancellationHours ?? settings.cancellationHours) * 3600000;
-    b.commissionCents = 0;
-    b.refundCents =
-      b.paymentStatus === "paid"
-        ? Math.round(
-            b.totalCents *
-              (free
-                ? 1
-                : (b.policy?.lateRefundPercent ?? settings.lateRefundPercent) /
-                  100),
-          )
-        : 0;
+    b.refundCents = refundAmount(b, slot.startsAt, settings);
     slot.reserved = Math.max(0, slot.reserved - b.totalGuests);
     b.status = "cancelled";
+    const order = s.orders.find((item) => item.id === b.orderId);
+    if (order) order.totalCents = s.bookings.filter((item) => item.orderId === order.id && item.status !== "cancelled").reduce((sum, item) => sum + item.totalCents, 0);
     b.cancellationReason = trimmed.slice(0, 1000);
     b.commissionCents = 0;
     for (const j of s.jobs) {
@@ -673,7 +691,8 @@ export async function cancelReservation(
         j.status === "queued" &&
         (j.type !== "email" ||
           j.key.startsWith("reminder-email:") ||
-          j.key.startsWith("wa:"))
+          j.key.startsWith("wa:") ||
+          /^email(?:-admin)?:.*:(Ricevuta|Confermata|Aggiornata|Modificata):/.test(j.key))
       ) {
         j.status = "failed";
         j.error = "Prenotazione cancellata";
@@ -681,12 +700,16 @@ export async function cancelReservation(
     }
     if (b.refundCents) {
       b.refundStatus = "manual";
+      const template = settings.emailTemplates.manualRefund;
+      const vars = { pnr: b.pnr, rimborso: formatMoney(b.refundCents, b.currency), pagamento: b.paymentMethod };
       enqueue(s, {
         key: `manual-refund:${b.pnr}`,
         type: "email",
-        to: process.env.ADMIN_EMAIL || siteContent(s.siteContent).globals.email,
-        subject: `Rimborso da gestire: ${b.pnr}`,
-        text: `Gestire manualmente il rimborso di ${b.currency ?? "EUR"} ${(b.refundCents / 100).toFixed(2)} per ${b.pnr} (${b.paymentMethod}).`,
+        to: template.recipients?.join(",") || process.env.ADMIN_EMAIL || siteContent(s.siteContent).globals.email,
+        from: template.from,
+        subject: renderEmailTemplate(template.subject, vars),
+        text: renderEmailTemplate(template.text, vars),
+        html: renderEmailTemplate(template.html, vars),
         runAt: new Date().toISOString(),
       });
     }
@@ -707,7 +730,7 @@ export async function moveReservation(
     const b = s.bookings.find((x) => x.pnr === pnr);
     if (!b) throw new HttpError(404, "Prenotazione non trovata");
     if (proof !== undefined) requireBookingManagement(s, pnr, proof);
-    if (b.status !== "confirmed")
+    if (b.status === "cancelled" || (proof !== undefined && !canCustomerMove(b)))
       throw new HttpError(409, "La prenotazione non è modificabile");
     const { tour, slot: old } = slotFor(s, b);
     const settings = normalizeSettings(s.settings);
@@ -754,8 +777,8 @@ function whatsappPayment(state: PlatformState, order: Order) {
   const bookings = state.bookings.filter(
     (booking) =>
       booking.orderId === order.id &&
-      ["pending", "awaiting_payment"].includes(booking.status) &&
-      booking.paymentMethod === "whatsapp",
+      booking.status !== "cancelled" &&
+      booking.paymentMethod === "whatsapp" && booking.totalCents > amountPaid(booking),
   );
   if (!bookings.length) return null;
   const visits = bookings.map((booking) => {
@@ -778,7 +801,7 @@ function whatsappPayment(state: PlatformState, order: Order) {
     return `il ${tour.title} per il giorno ${fecha} alle ore ${hora} per ${people.join(", ")} (${booking.pnr})`;
   });
   const amount = formatMoney(
-    bookings.reduce((sum, booking) => sum + booking.totalCents, 0),
+    bookings.reduce((sum, booking) => sum + booking.totalCents - amountPaid(booking), 0),
     order.currency,
   );
   const greeting = `Ciao sono ${bookings[0].name}, ho prenotato ${visits.join("; ")}.`;
@@ -819,6 +842,8 @@ export async function orderConfirmation(proof: string) {
         pnr: b.pnr,
         status: b.status,
         paymentStatus: b.paymentStatus,
+        paidCents: amountPaid(b),
+        minimumContributionCents: b.minimumContributionCents,
         paymentMethod: b.paymentMethod,
         paymentInstructions: b.paymentInstructions,
         adults: b.adults,
@@ -864,7 +889,6 @@ export async function managedBooking(pnr: string, proof: string) {
   const { tour, slot } = slotFor(s, b);
   const settings = normalizeSettings(s.settings);
   const hours = b.policy?.cancellationHours ?? settings.cancellationHours;
-  const late = b.policy?.lateRefundPercent ?? settings.lateRefundPercent;
   const beforeStart = new Date(slot.startsAt).getTime() > Date.now();
   const free =
     new Date(slot.startsAt).getTime() - Date.now() >= hours * 3600000;
@@ -884,25 +908,24 @@ export async function managedBooking(pnr: string, proof: string) {
     categorySnapshot: b.categorySnapshot,
     status: b.status,
     paymentStatus: b.paymentStatus,
+    paidCents: amountPaid(b),
+    minimumContributionCents: b.minimumContributionCents,
     paymentMethod: b.paymentMethod,
     paymentInstructions: b.paymentInstructions,
     meetingPoint: tour.meetingPoint,
     meetingAddress: tour.meetingAddress,
     mapUrl: tour.mapUrl,
     canMove:
-      b.status === "confirmed" &&
+      canCustomerMove(b) &&
       free &&
       beforeStart &&
       tour.published &&
       !tour.operationalReviewRequired,
     canCancel:
       ["confirmed", "pending", "awaiting_payment"].includes(b.status) &&
-      beforeStart,
+      !b.presence && beforeStart && Date.parse(slot.startsAt) - Date.now() >= (b.policy?.refundBands?.zeroHours ?? 0) * 3600000,
     cancellationHours: hours,
-    refundPreviewCents:
-      b.paymentStatus === "paid"
-        ? Math.round(b.totalCents * (free ? 1 : late / 100))
-        : 0,
+    refundPreviewCents: b.status === "cancelled" ? 0 : refundAmount(b, slot.startsAt, settings),
     refundCents: b.refundCents,
     refundStatus: b.refundStatus,
     cancellationReason: b.cancellationReason,

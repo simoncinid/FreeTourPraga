@@ -3,6 +3,7 @@ export type CartItem = {
   id: string;
   currency?: "EUR" | "CZK";
   eligibleForDiscounts?: boolean;
+  acceptedMinimumContributionCents?: number;
   participants?: ParticipantSelection[];
   categorySnapshot?: {
     id: string;
@@ -47,6 +48,7 @@ export function getCartItems(): CartItem[] {
 }
 
 export function cartItemTotal(item: CartItem) {
+  if (item.acceptedMinimumContributionCents) return 0;
   if (item.categorySnapshot)
     return item.categorySnapshot.reduce(
       (n, c) => n + c.quantity * c.unitPriceCents,
