@@ -8,7 +8,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useId, useState } from "react";
 import { QuickBooking } from "@/components/QuickBooking";
-import { ArrowUpRight, CalendarDays, Languages, Minus, Plus, Pointer, Timer, X } from "lucide-react";
+import { ArrowUpRight, CalendarDays, Languages, Pointer, Timer, X } from "lucide-react";
 import { Clock, Footprints, MapPin } from "@/components/FlatIcons";
 import { RemovedTourText } from "./RemovedContentStyles";
 import { TourEditableText } from "./TourEditableText";
@@ -80,16 +80,24 @@ export function TourCard({ tour, title, editable = false, onRemovePhoto }: {
               <span {...edit("cardPreview.title", "inline")}>{name}</span>
             )}
           </Link>
-          <div className={styles.tourCardDescription}>
+          <div className={`${styles.tourCardDescription}${expanded ? ` ${styles.tourCardDescriptionExpanded}` : ""}`}>
             <div id={descriptionId} className={expanded || editable ? undefined : styles.tourCardDesc} {...edit("cardPreview.description", "html")}>
               {preview?.description || tour.formattedCopy?.shortDescription
                 ? <RichContent html={(preview?.description || tour.formattedCopy?.shortDescription)!} />
                 : <p>{tour.shortDescription}</p>}
+              {expanded && !editable ? (
+                <button type="button" className={styles.tourCardDescriptionToggle} aria-expanded={true} aria-controls={descriptionId}
+                  aria-label="Riduci descrizione" onClick={() => setExpanded(false)}>
+                  …meno
+                </button>
+              ) : null}
             </div>
-            {!editable && <button type="button" className={styles.tourCardDescriptionToggle} aria-expanded={expanded} aria-controls={descriptionId}
-              aria-label={expanded ? "Riduci descrizione" : "Espandi descrizione"} onClick={() => setExpanded((open) => !open)}>
-              {expanded ? <Minus size={16} /> : <Plus size={16} />}
-            </button>}
+            {!editable && !expanded ? (
+              <button type="button" className={styles.tourCardDescriptionToggle} aria-expanded={false} aria-controls={descriptionId}
+                aria-label="Espandi descrizione" onClick={() => setExpanded(true)}>
+                …più
+              </button>
+            ) : null}
           </div>
           <ul className={styles.tourCardMeta}>
             {tour.operatingDays && <li><CalendarDays size={18} aria-hidden /><span>{tour.operatingDays}</span></li>}

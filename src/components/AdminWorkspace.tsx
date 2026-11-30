@@ -217,14 +217,14 @@ function StatusMenu({
   value: keyof typeof bookingLabels;
   disabled?: boolean;
   busy?: boolean;
-  onChange: (status: "pending" | "awaiting_payment" | "confirmed") => void;
+  onChange: (status: keyof typeof bookingLabels) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
-  const options = ["pending", "awaiting_payment", "confirmed"] as const;
+  const options = Object.keys(bookingLabels) as (keyof typeof bookingLabels)[];
   const locked = disabled || busy || value === "cancelled";
   useLayoutEffect(() => {
     if (!open || !triggerRef.current) return;
@@ -297,6 +297,128 @@ function StatusMenu({
                 }}
               >
                 {labels[opt]}
+              </button>
+            ))}
+          </div>,
+          document.body,
+        )}
+    </div>
+  );
+}
+function PaymentMenu({
+  value,
+  currency,
+  totalCents,
+  paidCents,
+  disabled,
+  busy,
+  onChange,
+}: {
+  value: keyof typeof paymentLabels;
+  currency?: string;
+  totalCents: number;
+  paidCents: number;
+  disabled?: boolean;
+  busy?: boolean;
+  onChange: (paymentStatus: keyof typeof paymentLabels, paidCents?: number) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const options = Object.keys(paymentLabels) as (keyof typeof paymentLabels)[];
+  const locked = Boolean(disabled || busy);
+  useLayoutEffect(() => {
+    if (!open || !triggerRef.current) return;
+    const place = () => {
+      const r = triggerRef.current!.getBoundingClientRect();
+      const width = 196;
+      const left = Math.min(
+        Math.max(8, r.right - width),
+        window.innerWidth - width - 8,
+      );
+      setPos({ top: r.bottom + 6, left });
+    };
+    place();
+    window.addEventListener("resize", place);
+    window.addEventListener("scroll", place, true);
+    return () => {
+      window.removeEventListener("resize", place);
+      window.removeEventListener("scroll", place, true);
+    };
+  }, [open]);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent) => {
+      const t = e.target as Node;
+      if (rootRef.current?.contains(t) || panelRef.current?.contains(t)) return;
+      setOpen(false);
+    };
+    document.addEventListener("mousedown", close);
+    return () => document.removeEventListener("mousedown", close);
+  }, [open]);
+  return (
+    <div className={`status-menu${open ? " is-open" : ""}`} ref={rootRef}>
+      <button
+        type="button"
+        ref={triggerRef}
+        className={`${statusChipClass(value)} status-menu-trigger`}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        disabled={locked}
+        onClick={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          if (!locked) setOpen((v) => !v);
+        }}
+      >
+        <span>{paymentLabels[value]}</span>
+        {!locked && <ChevronDown size={12} className="status-menu-caret" />}
+      </button>
+      {open &&
+        pos &&
+        createPortal(
+          <div
+            ref={panelRef}
+            className="status-menu-panel"
+            role="listbox"
+            style={{ top: pos.top, left: pos.left }}
+          >
+            {options.map((opt) => (
+              <button
+                type="button"
+                key={opt}
+                role="option"
+                aria-selected={opt === value}
+                className={opt === value ? "is-active" : undefined}
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setOpen(false);
+                  if (opt === value) return;
+                  if (opt === "partially_paid") {
+                    const unit = (currency || "EUR").toUpperCase();
+                    const suggested = paidCents > 0 && paidCents < totalCents
+                      ? (paidCents / 100).toFixed(2)
+                      : "";
+                    const raw = window.prompt(
+                      `Somma già pagata (${unit}), inferiore a ${(totalCents / 100).toFixed(2)}`,
+                      suggested,
+                    );
+                    if (raw == null) return;
+                    const amount = Number(raw.replace(",", ".").trim());
+                    if (!Number.isFinite(amount) || amount <= 0 || amount * 100 >= totalCents) {
+                      window.alert("Inserisci un acconto maggiore di zero e inferiore al totale.");
+                      return;
+                    }
+                    onChange(opt, Math.round(amount * 100));
+                    return;
+                  }
+                  onChange(opt);
+                }}
+              >
+                {paymentLabels[opt]}
               </button>
             ))}
           </div>,
@@ -697,13 +819,31 @@ export function AdminWorkspace() {
                 <StatusMenu
                   value={bookingState(b.status)}
                   busy={busy}
-                  onChange={(status) =>
+                  onChange={(status) => {
+                    if (status === "cancelled") {
+                      if (
+                        !window.confirm(
+                          `Cancellare la prenotazione ${b.pnr}? I posti verranno liberati.`,
+                        )
+                      )
+                        return;
+                      void mutate(
+                        "booking",
+                        {
+                          pnr: b.pnr,
+                          action: "cancel",
+                          reason: "Cancellazione da elenco prenotazioni",
+                        },
+                        "PATCH",
+                      );
+                      return;
+                    }
                     void mutate(
                       "booking",
                       { pnr: b.pnr, action: "update", status },
                       "PATCH",
-                    )
-                  }
+                    );
+                  }}
                 />
               </div>
               {open && (
@@ -719,7 +859,28 @@ export function AdminWorkspace() {
                   </p>
                   <div className="flex justify-between gap-3">
                     <strong>{formatMoney(b.totalCents, b.currency)}</strong>
-                    <Chip value={paymentState(b)} label={paymentLabels[paymentState(b)]} />
+                    <PaymentMenu
+                      value={paymentState(b)}
+                      currency={b.currency}
+                      totalCents={b.totalCents}
+                      paidCents={amountPaid(b)}
+                      busy={busy}
+                      disabled={b.status === "cancelled"}
+                      onChange={(paymentStatus, nextPaidCents) =>
+                        void mutate(
+                          "booking",
+                          {
+                            pnr: b.pnr,
+                            action: "update",
+                            paymentStatus,
+                            ...(paymentStatus === "partially_paid"
+                              ? { paidCents: nextPaidCents }
+                              : {}),
+                          },
+                          "PATCH",
+                        )
+                      }
+                    />
                   </div>
                 </Link>
               )}
@@ -791,17 +952,56 @@ export function AdminWorkspace() {
                     <StatusMenu
                       value={bookingState(b.status)}
                       busy={busy}
-                      onChange={(status) =>
+                      onChange={(status) => {
+                        if (status === "cancelled") {
+                          if (
+                            !window.confirm(
+                              `Cancellare la prenotazione ${b.pnr}? I posti verranno liberati.`,
+                            )
+                          )
+                            return;
+                          void mutate(
+                            "booking",
+                            {
+                              pnr: b.pnr,
+                              action: "cancel",
+                              reason: "Cancellazione da elenco prenotazioni",
+                            },
+                            "PATCH",
+                          );
+                          return;
+                        }
                         void mutate(
                           "booking",
                           { pnr: b.pnr, action: "update", status },
                           "PATCH",
-                        )
-                      }
+                        );
+                      }}
                     />
                   </td>
                   <td>
-                    <Chip value={paymentState(b)} label={paymentLabels[paymentState(b)]} />
+                    <PaymentMenu
+                      value={paymentState(b)}
+                      currency={b.currency}
+                      totalCents={b.totalCents}
+                      paidCents={amountPaid(b)}
+                      busy={busy}
+                      disabled={b.status === "cancelled"}
+                      onChange={(paymentStatus, nextPaidCents) =>
+                        void mutate(
+                          "booking",
+                          {
+                            pnr: b.pnr,
+                            action: "update",
+                            paymentStatus,
+                            ...(paymentStatus === "partially_paid"
+                              ? { paidCents: nextPaidCents }
+                              : {}),
+                          },
+                          "PATCH",
+                        )
+                      }
+                    />
                   </td>
                 </tr>
               );
@@ -2350,8 +2550,19 @@ function BookingDetail({
         <fieldset className="form-grid booking-status-row" disabled={b.status === "cancelled"}>
           <label>
             Stato prenotazione
-            <select className="text-input" value={status} onChange={(event) => setStatus(event.target.value as typeof status)}>
-              {Object.entries(bookingLabels).filter(([key]) => key !== "cancelled" || b.status === "cancelled").map(([key, label]) => (
+            <select
+              className="text-input"
+              value={status}
+              onChange={(event) => {
+                const next = event.target.value as typeof status;
+                if (next === "cancelled") {
+                  setActionModal("cancel");
+                  return;
+                }
+                setStatus(next);
+              }}
+            >
+              {Object.entries(bookingLabels).map(([key, label]) => (
                 <option key={key} value={key}>{label}</option>
               ))}
             </select>

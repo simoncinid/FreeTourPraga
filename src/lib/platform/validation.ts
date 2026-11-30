@@ -446,7 +446,7 @@ export const tourSchema = z.object({
     weekdays: z.array(z.number().int().min(0).max(6)).min(1).max(7).refine((days) => new Set(days).size === days.length),
     times: z.array(z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/)).min(1).max(10).refine((times) => new Set(times).size === times.length),
     capacity: z.number().int().min(1).max(10000),
-  }).refine(({ from, to }) => from <= to && (Date.parse(to) - Date.parse(from)) / 86400000 <= 366, "Il periodo deve durare al massimo un anno")).max(100).optional(),
+  }).refine(({ from, to }) => from <= to, "La fine precede l’inizio")).max(100).optional(),
   schedule: z
     .object({
       enabled: z.boolean(),

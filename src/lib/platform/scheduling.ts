@@ -70,10 +70,14 @@ export function generateScheduledSlots(
   const byStart = new Map(tour.slots.map((slot) => [slot.startsAt, slot]));
   for (const schedule of schedules) {
     const start = schedule.from > today ? schedule.from : today;
+    if (start > schedule.to) continue;
     const cursor = new Date(`${start}T12:00:00Z`);
-    for (let offset = 0; offset <= 366; offset++, cursor.setUTCDate(cursor.getUTCDate() + 1)) {
-      const date = cursor.toISOString().slice(0, 10);
-      if (date > schedule.to) break;
+    for (
+      let date = cursor.toISOString().slice(0, 10);
+      date <= schedule.to;
+      cursor.setUTCDate(cursor.getUTCDate() + 1),
+      date = cursor.toISOString().slice(0, 10)
+    ) {
       if (!schedule.weekdays.includes(cursor.getUTCDay())) continue;
       for (const time of schedule.times) {
         const id = `schedule:${tour.id}:${date}:${time}`;

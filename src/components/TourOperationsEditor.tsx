@@ -35,8 +35,7 @@ export function TourOperationsEditor({
   const [schedule, setSchedule] = useState(emptySchedule);
   const [editingSchedule, setEditingSchedule] = useState<number | null>(null);
   const update = (patch: Partial<Schedule>) => setSchedule((current) => ({ ...current, ...patch }));
-  const periodValid = !!schedule.from && !!schedule.to && schedule.from <= schedule.to &&
-    (Date.parse(schedule.to) - Date.parse(schedule.from)) / 86400000 <= 366;
+  const periodValid = !!schedule.from && !!schedule.to && schedule.from <= schedule.to;
   const capacityValid = schedule.capacity >= 1 && schedule.capacity <= 10000;
   const timesValid = schedule.times.every((time) => /^([01]\d|2[0-3]):[0-5]\d$/.test(time)) &&
     new Set(schedule.times).size === schedule.times.length;
@@ -116,7 +115,7 @@ export function TourOperationsEditor({
               placeholder="Es. 25" onChange={(capacity) => update({ capacity: capacity ?? 0 })} />
           </label>
         </div>
-        {schedule.from && schedule.to && !periodValid && <p role="alert">Scegli un periodo in ordine cronologico di massimo un anno.</p>}
+        {schedule.from && schedule.to && !periodValid && <p role="alert">Scegli un periodo in ordine cronologico (Dal ≤ Al).</p>}
         <fieldset className={css.weekdays} disabled={!periodValid || !capacityValid}>
           <legend>Giorni della settimana</legend>
           {weekdays.map(({ day, short }) => (
@@ -374,10 +373,11 @@ export function TourOperationsEditor({
           close={() => setHelp(false)}
         >
           <p className={records.caption}>
-            Scegli giorni e orari di Praga. Le partenze del periodo, fino a un
-            anno, vengono aggiornate automaticamente. Le chiusure del calendario
-            generale valgono per tutti i tour; le prenotazioni esistenti restano
-            conservate. Salva il tour per applicare le modifiche.
+            Scegli giorni e orari di Praga. Le partenze del periodo scelto
+            vengono aggiornate automaticamente, senza limiti di durata nel
+            futuro. Le chiusure del calendario generale valgono per tutti i
+            tour; le prenotazioni esistenti restano conservate. Salva il tour
+            per applicare le modifiche.
           </p>
         </RecordDrawer>
       )}

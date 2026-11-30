@@ -70,8 +70,7 @@ try {
   const thumbs = gallery.getByRole("button", { name: /^Mostra foto/ });
   await page.goto(`${base}/tour/${original.slug}`);
   const consent = page.getByRole("button", {
-    name: "Solo necessari",
-    exact: true,
+    name: /solo necessari/i,
   });
   if (await consent.isVisible()) await consent.click();
   assert.equal(await thumbs.count(), 3);
@@ -137,7 +136,7 @@ try {
     create: { width: 160, height: 120, channels: 3, background: "#207a51" },
   }).png().toBuffer();
   for (const name of ["galleria-uno.png", "galleria-due.png"]) {
-    await page.getByRole("button", { name: "Aggiungi foto alla galleria" }).click();
+    await editor.getByRole("button", { name: "+ Foto", exact: true }).click();
     const dialog = page.locator("dialog.tour-edit-dialog");
     await dialog.locator('input[type="file"]').setInputFiles({ name, mimeType: "image/png", buffer: uploadBuffer });
     await dialog.getByRole("button", { name: "Applica alla bozza" }).click();

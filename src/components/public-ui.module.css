@@ -112,7 +112,6 @@
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   overflow: hidden;
-  text-overflow: ellipsis;
   margin: 0;
   color: var(--body);
   font-size: 13px;
@@ -2039,12 +2038,36 @@ summary.contactRow {
   background: #e5e7eb;
 }
 
-.tourCardDescription { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: .4rem; }
+.tourCardDescription { position: relative; display: block; }
 .tourCardDescription :global(.rich-content) { font: inherit; color: inherit; }
 .tourCardDescription :global(.rich-content > :first-child) { margin-top: 0; }
 .tourCardDescription :global(.rich-content > :last-child) { margin-bottom: 0; }
-.tourCardDescriptionToggle { display: grid; place-items: center; width: 1.8rem; height: 1.8rem; border: 1px solid var(--hairline-soft); border-radius: 50%; color: var(--ink); }
-.tourCardDescriptionToggle:hover, .tourCardDescriptionToggle:focus-visible { background: #e8f0f3; }
+.tourCardDescriptionToggle {
+  margin: 0;
+  padding: 0 0 0 0.85em;
+  border: 0;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 700;
+  line-height: 1.45;
+  white-space: nowrap;
+  cursor: pointer;
+  background: linear-gradient(to right, transparent, var(--surface-card) 0.55em);
+}
+.tourCardDescription:not(.tourCardDescriptionExpanded) > .tourCardDescriptionToggle {
+  position: absolute;
+  inset-inline-end: 0;
+  inset-block-end: 0;
+  z-index: 1;
+}
+.tourCardDescriptionExpanded .tourCardDescriptionToggle {
+  display: inline;
+  padding: 0;
+  margin-inline-start: 0.2em;
+  background: transparent;
+  vertical-align: baseline;
+}
+.tourCardDescriptionToggle:hover, .tourCardDescriptionToggle:focus-visible { text-decoration: underline; }
 .tourCardIntensityDots {
   display: inline-flex;
   align-items: center;
