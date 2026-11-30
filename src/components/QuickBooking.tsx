@@ -173,7 +173,7 @@ export function QuickBooking({
           ? selectedPrices(fresh, participants).snapshot
           : undefined,
         currency: fresh.currency ?? "EUR",
-        eligibleForDiscounts: fresh.onlineDiscounts !== false,
+        eligibleForDiscounts: !isFreeTour(fresh),
         unitAdultCents: tourPrices(fresh, guests, dynamic ? participants : undefined).adult,
         unitChildCents: tourPrices(fresh, guests, dynamic ? participants : undefined).child,
         unitInfantCents: tourPrices(fresh, guests, dynamic ? participants : undefined).infant,

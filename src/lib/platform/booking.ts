@@ -482,7 +482,7 @@ export function quote(
       categorySnapshot: categoryPrices?.snapshot,
       subtotalCents,
       minimumContributionCents: minimumContributionCents || undefined,
-      discountEligible: !isFreeTour(tour) && tour.onlineDiscounts !== false,
+      discountEligible: !isFreeTour(tour),
       paymentMethods: paymentMethodsFor(tour),
       paymentInstructions: paymentMethodsFor(tour).includes("bank_transfer")
         ? tour.paymentInstructions

@@ -115,7 +115,7 @@ test("custom adult category IDs cross-match standard adult places by label", () 
   );
 });
 
-test("quote prices stock, special rates, category matching and discount rounding on the server", () => {
+test("quote matches categories and rounds discounts even when last-minute offers are disabled", () => {
   const state = initialState();
   state.settings.multiTourPercent = 15;
   const future = new Date(Date.now() + 8 * 86400000).toISOString();
@@ -127,6 +127,7 @@ test("quote prices stock, special rates, category matching and discount rounding
     slot.startsAt = future;
     slot.capacity = 30;
     tour.isFreeTour = false;
+    tour.onlineDiscounts = false;
     tour.currency = "CZK";
     tour.priceCategories = [
       { id: "adults", label: "Adulti", priceCents: prices[index] },
