@@ -134,7 +134,7 @@ export function TourSettingsEditor({
   } */
   return (
     <div
-      className={css.workspace}
+      className={`${css.workspace}${panels?.visual || panels?.gallery ? ` ${css.workspaceFill}` : ""}`}
       onInvalidCapture={(event) => {
         const input = event.target as HTMLInputElement;
         const target = input.closest<HTMLElement>("[data-settings-group]")
@@ -273,6 +273,16 @@ export function TourSettingsEditor({
               </label>
             )}
             {field("language", "Lingua")}
+            <label data-tour-setting="includeLabel">
+              Include (scheda)
+              <input
+                className="text-input"
+                value={t.includeLabel ?? ""}
+                maxLength={160}
+                placeholder={`guida in ${String(t.language || "italiano").toLocaleLowerCase("it")}`}
+                onChange={(e) => change("includeLabel", e.target.value)}
+              />
+            </label>
             {field("durationMinutes", "Durata (min)", "number")}
             {/* {field("durationLabel", "Durata mostrata in scheda")} */}
             <label>
@@ -344,19 +354,32 @@ export function TourSettingsEditor({
                 <option value="no">Non segnalate</option>
               </select>
             </label>
-
+            <label className="col-span-full" data-tour-setting="tourNotes">
+              Note tour
+              <textarea
+                className="text-input"
+                rows={4}
+                maxLength={4000}
+                value={t.tourNotes ?? ""}
+                placeholder="Testo libero per email ({note_tour}) e, se attivo, per la pagina tour"
+                onChange={(e) => change("tourNotes", e.target.value)}
+              />
+            </label>
+            <label className={`${css.check} col-span-full`}>
+              <input
+                type="checkbox"
+                checked={!!t.showTourNotes}
+                onChange={(e) => change("showTourNotes", e.target.checked)}
+              />
+              Mostra sezione “Note tour” nella pagina pubblica
+            </label>
           </div>
-          <p className={css.hint}>
-            Le categorie non hanno una gestione separata: scegline una esistente
-            o creane una nuova qui (o in «Nuovo tour»). Comparirà come tab in
-            homepage se almeno un tour pubblicato la utilizza. Salva la scheda
-            prima di intervenire sul calendario.
-          </p>
         </section>
       )}
       {section === "details" && (
         <section
           data-settings-group="identity"
+          hidden={group !== "identity"}
           className={css.card}
         >
           <header className={css.sectionHead}>

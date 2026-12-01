@@ -319,20 +319,38 @@
 .help {
   flex: 1;
   min-height: 0;
+  overflow: auto;
   font-size: 12px;
   line-height: 1.7;
-}
-.help > div {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin: 16px 0;
 }
 .help code {
   padding: 3px 6px;
   background: #f1f5f9;
   border-radius: 4px;
   font-size: 11px;
+}
+.varList {
+  display: grid;
+  gap: 8px;
+  margin: 14px 0;
+  padding: 0;
+  list-style: none;
+}
+.varList li {
+  display: grid;
+  grid-template-columns: minmax(9.5rem, max-content) 1fr;
+  gap: 10px 12px;
+  align-items: start;
+}
+.varList span {
+  color: #4b6072;
+  line-height: 1.45;
+}
+@media (max-width: 640px) {
+  .varList li {
+    grid-template-columns: 1fr;
+    gap: 4px;
+  }
 }
 .jobFacts {
   display: grid;

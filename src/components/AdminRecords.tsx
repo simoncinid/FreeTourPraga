@@ -46,7 +46,7 @@ export function useRecordPagination(total: number) {
   useEffect(() => {
     if (!element) return;
     const observer = new ResizeObserver(([entry]) =>
-      setSize(Math.max(1, Math.floor((entry.contentRect.height - 42) / 56))),
+      setSize(Math.max(8, Math.floor((entry.contentRect.height - 42) / 56))),
     );
     observer.observe(element);
     return () => observer.disconnect();

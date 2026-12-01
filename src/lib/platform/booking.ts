@@ -22,7 +22,7 @@ import { formatMoney } from "../format";
 import { site } from "../site";
 import { reservationIcs } from "./calendar";
 import { bookingAdminRecipients, resolveAffiliate } from "./affiliates-wp";
-import { isClosed, isTourClosed } from "./scheduling";
+import { isTourClosed } from "./scheduling";
 import { pragueLocal } from "./time";
 import {
   bookingLeadMs,
@@ -212,6 +212,7 @@ export function notification(s: PlatformState, b: Reservation, kind: string) {
     mappa: tour.mapUrl,
     pagamento: paymentLine,
     nota: b.bookingNote ?? (isFreeTour(tour) ? freeTourNote(tour) : ""),
+    note_tour: tour.tourNotes?.trim() || "",
     cancellazione: cancellationNote(b.policy ?? tour, settings),
     manageUrl,
     whatsappModifica,
@@ -392,7 +393,6 @@ export function quote(
       tour.archivedAt ||
       slot.closed ||
       isTourClosed(tour, slot.startsAt) ||
-      isClosed(s, slot.startsAt) ||
       tour.operationalReviewRequired ||
       startsAt < Date.now() + bookingLeadMs(tour)
     )
@@ -445,8 +445,13 @@ export function quote(
           : best,
       0,
     );
+    const lastMinuteTourOk =
+      settings.lastMinuteTourIds.length === 0 ||
+      settings.lastMinuteTourIds.includes(tour.id);
     const lastMinutePercent =
-      !isFreeTour(tour) && tour.onlineDiscounts !== false &&
+      !isFreeTour(tour) &&
+      tour.onlineDiscounts !== false &&
+      lastMinuteTourOk &&
       settings.lastMinuteEnabled &&
       settings.lastMinuteDiscountPercent > 0 &&
       !units.fixedGroup &&
@@ -752,7 +757,6 @@ export async function moveReservation(
       !next ||
       next.closed ||
       isTourClosed(tour, next.startsAt) ||
-      isClosed(s, next.startsAt) ||
       tour.operationalReviewRequired ||
       !tour.published ||
       new Date(next.startsAt).getTime() < Date.now() + bookingLeadMs(tour)
@@ -937,7 +941,6 @@ export async function managedBooking(pnr: string, proof: string) {
           x.id === b.slotId ||
           (!x.closed &&
             !isTourClosed(tour, x.startsAt) &&
-            !isClosed(s, x.startsAt) &&
             !tour.operationalReviewRequired &&
             tour.published &&
             new Date(x.startsAt).getTime() > Date.now() + bookingLeadMs(tour) &&

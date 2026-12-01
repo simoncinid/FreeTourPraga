@@ -8,7 +8,11 @@ import {
   commissionFor,
   commissionMatured,
 } from "../src/lib/platform/commissions";
-import { calendarOperation } from "../src/lib/platform/calendar-operations";
+import {
+  applyOneOffClosures,
+  calendarOperation,
+  removeTourClosures,
+} from "../src/lib/platform/calendar-operations";
 import { generateScheduledSlots } from "../src/lib/platform/scheduling";
 import { categoriesFor, selectedPrices } from "../src/lib/participant-pricing";
 import {
@@ -428,21 +432,32 @@ test("official brochure import updates seven records once, retains bookings and 
   assert.equal(siteContentSchema.safeParse(s.siteContent).success, true);
 });
 
-test("reopening one tour from a legacy global closure keeps other tours closed", () => {
+test("removing a shared closure from one tour reopens only that tour while keeping other tours closed", () => {
   const { s, t } = fixture();
-  s.closedDates = ["2027-07-01"];
-  calendarOperation(s, {
-    tourIds: [t.id],
+  const other = s.tours[1]!;
+  other.slots = [
+    {
+      id: "other-slot",
+      tourId: other.id,
+      startsAt: t.slots.find((x) => x.id === "slot")!.startsAt,
+      endsAt: t.slots.find((x) => x.id === "slot")!.endsAt,
+      capacity: 20,
+      reserved: 0,
+    },
+  ];
+  applyOneOffClosures(s, {
+    tourIds: [t.id, other.id],
     from: "2027-07-01",
     to: "2027-07-01",
-    weekdays: [0, 1, 2, 3, 4, 5, 6],
-    times: ["10:00"],
-    action: "open",
-    capacity: 40,
+    times: [],
   });
-  assert.deepEqual(s.closedDates, []);
+  assert.equal(t.slots.find((x) => x.id === "slot")!.closed, true);
+  assert.equal(other.slots[0]!.closed, true);
+  removeTourClosures(s, [
+    { tourId: t.id, source: "closure", sourceId: t.closures![0]!.id! },
+  ]);
   assert.equal(t.slots.find((x) => x.id === "slot")!.closed, false);
-  assert.equal(s.tours[1].calendarRules!.at(-1)!.action, "close");
+  assert.equal(other.slots[0]!.closed, true);
 });
 
 test("clicks without statistics consent count in totals without inventing unique visitors", () => {

@@ -11,7 +11,7 @@ import {
 } from "../src/lib/platform/store";
 import {
   generateScheduledSlots,
-  isClosed,
+  isTourClosed,
   publicTour,
 } from "../src/lib/platform/scheduling";
 import {
@@ -85,21 +85,25 @@ test("weekly schedules use Prague wall time through DST, deduplicate reads and r
   assert.equal(tour.slots.length, 4);
   assert.equal(tour.slots[0].reserved, 3);
 });
-test("global closures are based on Prague dates and block public inventory, checkout and moves", async () => {
+test("tour closures based on Prague dates block public inventory, checkout and moves", async () => {
   const state = fixture();
   const tour = state.tours[0];
   const bookingInput = input(state);
-  state.closedDates = [pragueLocal(tour.slots[0].startsAt).slice(0, 10)];
-  assert.ok(isClosed(state, tour.slots[0].startsAt));
+  const closedDay = pragueLocal(tour.slots[0].startsAt).slice(0, 10);
+  tour.closures = [{ date: closedDay, times: [] }];
+  assert.ok(isTourClosed(tour, tour.slots[0].startsAt));
   assert.ok(
     !publicTour(state, tour).slots.some((s) => s.id === tour.slots[0].id),
   );
   assert.throws(() => quote(state, bookingInput), /chiusa/);
-  state.closedDates = [];
+  tour.closures = [];
   await transaction((s) => Object.assign(s, state));
   const order = await createOrder(bookingInput, randomUUID());
   await transaction((s) => {
-    s.closedDates = [pragueLocal(tour.slots[1].startsAt).slice(0, 10)];
+    const current = s.tours.find((row) => row.id === tour.id)!;
+    current.closures = [
+      { date: pragueLocal(tour.slots[1].startsAt).slice(0, 10), times: [] },
+    ];
   });
   await assert.rejects(
     () => moveReservation(order.pnrs[0], tour.slots[1].id, "staff"),

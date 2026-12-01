@@ -24,6 +24,7 @@ export const EMAIL_PLACEHOLDERS = [
   "mappa",
   "pagamento",
   "nota",
+  "note_tour",
   "cancellazione",
   "manageUrl",
   "whatsappModifica",
@@ -40,6 +41,52 @@ export const EMAIL_PLACEHOLDERS = [
   "adulti",
   "minori",
 ] as const;
+
+/** Spiegazione operativa di ogni variabile mostrata in admin Email. */
+export const EMAIL_PLACEHOLDER_HELP: Record<
+  (typeof EMAIL_PLACEHOLDERS)[number],
+  string
+> = {
+  tipo: "Tipo della richiesta inviata dal form contatti (es. gruppo, privato).",
+  messaggio: "Testo libero scritto dal cliente nella richiesta.",
+  dettagli: "Riepilogo operativo generato dal sistema (cancellazioni, posti bassi, ecc.).",
+  kind: "Tipo di notifica inviata (confermata, cancellata, aggiornata, scaduta…).",
+  nome: "Nome del cliente della prenotazione o della richiesta.",
+  pnr: "Codice prenotazione (riferimento FTP-XX-…).",
+  tour: "Titolo del tour sul sito.",
+  uwtTour: "Nome tour nel formato UWT/CF7 (riga «Tour:» per l’app guide).",
+  customerSubject: "Oggetto email cliente allineato al vecchio CF7 per quel tour.",
+  data: "Data e ora della partenza in formato leggibile (Praga).",
+  fecha: "Solo la data della partenza (fuso di Praga).",
+  hora: "Solo l’orario della partenza (fuso di Praga).",
+  persone: "Composizione partecipanti in testo (categorie o adulti/minori).",
+  cantidad: "Numero adulti / fasce paganti (formato CF7 «Cantidad»).",
+  ninos: "Numero minori / bambini (formato CF7 «Niños»).",
+  adulti: "Alias di {cantidad}: conteggio adulti/fasce paganti.",
+  minori: "Alias di {ninos}: conteggio minori/bambini.",
+  totale: "Importo totale della prenotazione (cifra + valuta).",
+  rimborso: "Importo rimborsato o da rimborsare.",
+  totalPagar: "Totale da pagare nel formato usato da UWT («Total a pagar»).",
+  incontro: "Punto di incontro del tour.",
+  indirizzo: "Indirizzo del punto di incontro.",
+  mappa: "Link alla mappa del punto di incontro.",
+  pagamento: "Riga sullo stato/metodo di pagamento (contanti, acconto, rimborso…).",
+  nota: "Nota commerciale della prenotazione (es. last-minute o free tour).",
+  note_tour: "Note operative del tour (campo note tour in admin).",
+  cancellazione: "Clausola di cancellazione applicata a quella prenotazione.",
+  manageUrl: "Link per gestire modifica/cancellazione della prenotazione.",
+  whatsappModifica: "Link WhatsApp precompilato per richiedere modifica o annullo.",
+  calendarUrl: "Link per scaricare/aggiungere la partenza al calendario.",
+  assistenza: "Contatti assistenza del sito (email · telefono).",
+  telefonoContatto: "Solo il telefono di assistenza del sito.",
+  firma: "Piè di pagina email (footer impostato in admin).",
+  brand: "Nome brand del sito (es. freetourpraga.com).",
+  affiliate: "Affiliate leggibile: nome, codice e eventuale id WordPress.",
+  afiliado: "Codice affiliate compatibile UWT/CF7 (wpId o codice).",
+  email: "Email del cliente.",
+  telefono: "Telefono del cliente.",
+  note: "Note lasciate dal cliente in prenotazione (+ eventuale contributo minimo).",
+};
 
 /** Corpo admin identico a CF7 mail 1: UWT fa parsing riga per riga. */
 export function defaultAdminEmailTemplate(): {
@@ -418,6 +465,16 @@ export function normalizeSettings(
       100,
       Math.max(0, Number(settings.lastMinuteDiscountPercent ?? 0)),
     ),
+    lastMinuteTourIds: Array.isArray(settings.lastMinuteTourIds)
+      ? [
+          ...new Set(
+            settings.lastMinuteTourIds
+              .map((id) => String(id ?? "").trim())
+              .filter(Boolean)
+              .slice(0, 200),
+          ),
+        ]
+      : [],
   };
 }
 

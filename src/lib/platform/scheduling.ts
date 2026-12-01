@@ -1,16 +1,11 @@
 import { bookingLeadMs, resolveCancellationClause } from "../tour-rules";
 import { paymentMethodsFor } from "../tour-payments";
 import { tourHeadlinePrice } from "../participant-pricing";
+import { annualClosureHitsDate, matchesOneOffClosure } from "./annual-closures";
 import { applyCalendarRule, orderedCalendarRules } from "./calendar-rules";
 import type { CatalogTour, PlatformState } from "./model";
 import { pragueInstant, pragueLocal, weekdays } from "./time";
 
-export function isClosed(
-  state: Pick<PlatformState, "closedDates">,
-  startsAt: string,
-) {
-  return (state.closedDates ?? []).includes(pragueLocal(startsAt).slice(0, 10));
-}
 export function weeklySchedules(tour: Pick<CatalogTour, "weeklySchedules" | "schedule">) {
   return tour.weeklySchedules ?? (tour.schedule?.enabled ? [tour.schedule] : []);
 }
@@ -27,11 +22,29 @@ export function onBaseSchedule(tour: CatalogTour, date: string, time: string) {
 }
 function isLegacyTourClosed(tour: CatalogTour, startsAt: string) {
   const local = pragueLocal(startsAt);
-  return (tour.closures ?? []).some(
-    (closure) =>
-      closure.date === local.slice(0, 10) &&
-      (!closure.times.length || closure.times.includes(local.slice(11, 16))),
-  );
+  const date = local.slice(0, 10);
+  const time = local.slice(11, 16);
+  if (
+    (tour.closures ?? []).some((closure) =>
+      matchesOneOffClosure(closure, date, time),
+    )
+  )
+    return true;
+  return annualClosureHitsDate(tour, date, time);
+}
+
+/** Riapre gli slot che erano chiusi da una chiusura/regola ora rimossa sul tour. */
+export function reconcileRemovedClosures(
+  previousTour: CatalogTour | undefined,
+  nextTour: CatalogTour,
+) {
+  if (!previousTour) return;
+  for (const slot of nextTour.slots) {
+    if (slot.removed) continue;
+    if (isTourClosed(previousTour, slot.startsAt) && !isTourClosed(nextTour, slot.startsAt)) {
+      slot.closed = false;
+    }
+  }
 }
 export function isTourClosed(tour: CatalogTour, startsAt: string) {
   const local = pragueLocal(startsAt);
@@ -116,6 +129,7 @@ export function publicTour(state: PlatformState, tour: CatalogTour) {
   delete visible.paymentInstructions;
   delete visible.calendarLog;
   delete visible.calendarRules;
+  delete visible.annualClosures;
   delete visible.bookingCode;
   return {
     ...visible,
@@ -123,11 +137,7 @@ export function publicTour(state: PlatformState, tour: CatalogTour) {
     ...(paymentMethodsFor(tour).includes("bank_transfer")
       ? { paymentInstructions: tour.paymentInstructions }
       : {}),
-    ...scheduleSummary(
-      tour,
-      Date.now() + bookingLeadMs(tour),
-      state.closedDates,
-    ),
+    ...scheduleSummary(tour, Date.now() + bookingLeadMs(tour)),
     basePriceCents: price.priceCents,
     isFreeTour: price.isFree,
     priceLabel: price.showFrom ? "" : price.text,
@@ -143,7 +153,6 @@ export function publicTour(state: PlatformState, tour: CatalogTour) {
             (slot) =>
               !slot.closed &&
               !isTourClosed(tour, slot.startsAt) &&
-              !isClosed(state, slot.startsAt) &&
               Date.parse(slot.startsAt) > Date.now() + bookingLeadMs(tour),
           )
           .map((slot) => {
@@ -155,14 +164,9 @@ export function publicTour(state: PlatformState, tour: CatalogTour) {
 }
 
 /** Derive public schedule copy from bookable departures, including seasonal overrides. */
-export function scheduleSummary(
-  tour: CatalogTour,
-  now = Date.now(),
-  closedDates: string[] = [],
-) {
+export function scheduleSummary(tour: CatalogTour, now = Date.now()) {
   const future = tour.slots.filter(
     (s) =>
-      !closedDates.includes(pragueLocal(s.startsAt).slice(0, 10)) &&
       !s.closed &&
       !isTourClosed(tour, s.startsAt) &&
       Date.parse(s.startsAt) > now,

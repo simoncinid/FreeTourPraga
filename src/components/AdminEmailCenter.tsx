@@ -11,7 +11,10 @@ import {
   RefreshCw,
 } from "lucide-react";
 import type { Job, Settings } from "@/lib/platform/model";
-import { EMAIL_PLACEHOLDERS } from "@/lib/platform/email-templates";
+import {
+  EMAIL_PLACEHOLDER_HELP,
+  EMAIL_PLACEHOLDERS,
+} from "@/lib/platform/email-templates";
 import { formatMoney } from "@/lib/format";
 import css from "./admin-email-center.module.css";
 import { blockEnterSubmit } from "@/lib/form-guards";
@@ -665,11 +668,14 @@ export function AdminEmailCenter({
                       Inserisci le variabili tra parentesi graffe: saranno
                       sostituite durante l’invio.
                     </p>
-                    <div>
+                    <ul className={css.varList}>
                       {EMAIL_PLACEHOLDERS.map((key) => (
-                        <code key={key}>{`{${key}}`}</code>
+                        <li key={key}>
+                          <code>{`{${key}}`}</code>
+                          <span>{EMAIL_PLACEHOLDER_HELP[key]}</span>
+                        </li>
                       ))}
-                    </div>
+                    </ul>
                     {editing === "admin" ? (
                       <p>
                         Questo è il messaggio operativo per UWT: conserva

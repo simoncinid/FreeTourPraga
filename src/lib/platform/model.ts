@@ -186,6 +186,8 @@ export type Settings = {
   /** Finestra (ore prima della partenza) in cui vale il listino last-minute. */
   lastMinuteHours: number;
   lastMinuteDiscountPercent: number;
+  /** Tour a cui applicare lo sconto; vuoto = tutti i tour eleggibili. */
+  lastMinuteTourIds: string[];
 };
 export type OtaMessage = {
   id: string;
@@ -220,7 +222,6 @@ export type PlatformState = {
   partnerClicks?: PartnerClick[];
   seoEditorialRevision?: string;
   version: number;
-  closedDates?: string[];
   siteContent?: SiteContent;
   tours: CatalogTour[];
   bookings: Reservation[];

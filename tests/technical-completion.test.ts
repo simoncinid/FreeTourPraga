@@ -238,7 +238,7 @@ test("T22 public schedule copy follows actual openings rather than obsolete mark
   });
   p = publicTour(s, t);
   assert.equal(p.departureTime, "10:00");
-  s.closedDates = [day];
+  t.closures = [{ date: day, times: [] }];
   assert.equal(publicTour(s, t).operatingDays, "Nessuna partenza disponibile");
 });
 test("A04 multiple lines and two departures of one tour never implicitly create a commission package", () => {

@@ -9,7 +9,13 @@ import {
   csvCell,
 } from "./partners";
 import { createHash } from "node:crypto";
-import { calendarOperation } from "./calendar-operations";
+import {
+  applyAnnualClosures,
+  applyOneOffClosures,
+  calendarOperation,
+  removeTourClosures,
+} from "./calendar-operations";
+import { isValidMonthDay } from "./annual-closures";
 import { commissionMatured } from "./commissions";
 import { calendarOperationSchema } from "./validation";
 import { NextResponse } from "next/server";
@@ -73,8 +79,8 @@ import wordpressRoutes from "@/content/wordpress-routes.json";
 import { site } from "../site";
 import {
   generateScheduledSlots,
-  isClosed,
   isTourClosed,
+  reconcileRemovedClosures,
   baseScheduleCapacity,
   weeklySchedules,
   publicTour,
@@ -141,6 +147,7 @@ export async function platformApi(request: Request, path: string[]) {
           lastMinuteEnabled: s.settings.lastMinuteEnabled,
           lastMinuteHours: s.settings.lastMinuteHours,
           lastMinuteDiscountPercent: s.settings.lastMinuteDiscountPercent,
+          lastMinuteTourIds: s.settings.lastMinuteTourIds,
         },
         payments: { cash: true, stripe: false },
         features: { whatsapp: false },
@@ -488,36 +495,159 @@ export async function platformApi(request: Request, path: string[]) {
       }
       if (route === "admin/calendar/closure" && method === "POST") {
         const body = z
+          .discriminatedUnion("action", [
+            z.object({
+              action: z.literal("add"),
+              tourIds: z.array(z.string().min(1)).min(1).max(200),
+              from: localDateSchema,
+              to: localDateSchema,
+              dates: z.array(localDateSchema).min(1).max(366).optional(),
+              weekdays: z
+                .array(z.number().int().min(0).max(6))
+                .min(1)
+                .max(7)
+                .optional(),
+              times: z
+                .array(z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/))
+                .max(20)
+                .default([]),
+              repeat: z.enum(["none", "forever", "years"]).default("none"),
+              years: z.number().int().min(1).max(50).optional(),
+            }),
+            z.object({
+              action: z.literal("remove"),
+              targets: z
+                .array(
+                  z.object({
+                    tourId: z.string().min(1),
+                    source: z.enum(["closure", "annual", "rule"]),
+                    sourceId: z.string().min(1),
+                  }),
+                )
+                .min(1)
+                .max(500),
+            }),
+          ])
+          .parse(await jsonBody(request));
+
+        if (body.action === "remove") {
+          const tours = await transaction((s) => {
+            removeTourClosures(s, body.targets, user.email);
+            const ids = [...new Set(body.targets.map((t) => t.tourId))];
+            audit(s, user.email, "calendar.closure_remove", `${body.targets.length} chiusure rimosse`);
+            return s.tours.filter((t) => ids.includes(t.id));
+          });
+          return ok({ ok: true, tours });
+        }
+
+        if (body.from > body.to) {
+          throw new HttpError(400, "La data finale deve seguire o coincidere con l’inizio");
+        }
+        const result = await transaction((s) => {
+          let applied: { warnings: string[]; label: string };
+          if (body.repeat === "none") {
+            applied = applyOneOffClosures(
+              s,
+              {
+                tourIds: body.tourIds,
+                from: body.from,
+                to: body.to,
+                dates: body.dates,
+                weekdays: body.weekdays,
+                times: body.times,
+              },
+              user.email,
+            );
+          } else {
+            const fromYear = Number(body.from.slice(0, 4));
+            const month = Number(body.from.slice(5, 7));
+            const day = Number(body.from.slice(8, 10));
+            const toMonth = Number(body.to.slice(5, 7));
+            const toDay = Number(body.to.slice(8, 10));
+            applied = applyAnnualClosures(s, {
+              tourIds: body.tourIds,
+              month,
+              day,
+              ...(month !== toMonth || day !== toDay ? { toMonth, toDay } : {}),
+              weekdays: body.weekdays,
+              times: body.times,
+              fromYear,
+              untilYear:
+                body.repeat === "forever"
+                  ? null
+                  : fromYear + Math.max(1, body.years ?? 5) - 1,
+            });
+          }
+          const names = s.tours
+            .filter((tour) => body.tourIds.includes(tour.id))
+            .map((tour) => tour.title)
+            .join(", ");
+          audit(s, user.email, "calendar.closure_add", applied.label, {
+            tour: names,
+          });
+          return {
+            warnings: applied.warnings,
+            label: applied.label,
+            tours: s.tours.filter((t) => body.tourIds.includes(t.id)),
+          };
+        });
+        return ok({ ok: true, ...result });
+      }
+      if (route === "admin/calendar/annual-closure" && method === "POST") {
+        const body = z
           .object({
-            from: localDateSchema,
-            to: localDateSchema,
-            closed: z.boolean(),
+            tourIds: z.array(z.string().min(1)).min(1).max(200),
+            month: z.number().int().min(1).max(12),
+            day: z.number().int().min(1).max(31),
+            toMonth: z.number().int().min(1).max(12).optional(),
+            toDay: z.number().int().min(1).max(31).optional(),
+            weekdays: z
+              .array(z.number().int().min(0).max(6))
+              .min(1)
+              .max(7)
+              .optional(),
+            times: z
+              .array(z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/))
+              .max(20)
+              .default([]),
+            fromYear: z.number().int().min(2020).max(2100),
+            untilYear: z
+              .number()
+              .int()
+              .min(2020)
+              .max(2100)
+              .nullable()
+              .optional(),
           })
           .refine(
-            (v) =>
-              v.from <= v.to &&
-              Date.parse(v.to) - Date.parse(v.from) <= 366 * 86400000,
-            "Intervallo massimo: un anno",
+            (v) => isValidMonthDay(v.month, v.day),
+            "Giorno non valido per il mese",
+          )
+          .refine(
+            (v) => v.untilYear == null || v.untilYear >= v.fromYear,
+            "L’anno finale precede l’inizio",
           )
           .parse(await jsonBody(request));
-        await transaction((s) => {
-          const dates = new Set(s.closedDates ?? []);
-          const cursor = new Date(`${body.from}T12:00:00Z`);
-          while (cursor.toISOString().slice(0, 10) <= body.to) {
-            const date = cursor.toISOString().slice(0, 10);
-            if (body.closed) dates.add(date);
-            else dates.delete(date);
-            cursor.setUTCDate(cursor.getUTCDate() + 1);
-          }
-          s.closedDates = [...dates].sort();
+        const result = await transaction((s) => {
+          const applied = applyAnnualClosures(s, body);
+          const names = s.tours
+            .filter((tour) => body.tourIds.includes(tour.id))
+            .map((tour) => tour.title)
+            .join(", ");
           audit(
             s,
             user.email,
-            body.closed ? "calendar.close" : "calendar.open",
-            `${body.from}/${body.to}`,
+            "calendar.annual_close",
+            applied.label,
+            { tour: names },
           );
+          return {
+            warnings: applied.warnings,
+            label: applied.label,
+            tours: s.tours.filter((t) => body.tourIds.includes(t.id)),
+          };
         });
-        return ok({ ok: true });
+        return ok({ ok: true, ...result });
       }
       if (route === "admin/manual" && method === "POST") {
         const input = checkoutSchema.parse(await jsonBody(request));
@@ -1065,11 +1195,14 @@ export async function platformApi(request: Request, path: string[]) {
             if (old?.archivedAt) throw new HttpError(409, "Tour archiviato");
             if (
               old &&
-              !jsonEqual(old.calendarRules ?? [], input.calendarRules ?? [])
+              !jsonEqual(
+                (old.calendarRules ?? []).filter((r) => r.action !== "close"),
+                (input.calendarRules ?? []).filter((r) => r.action !== "close"),
+              )
             )
               throw new HttpError(
                 409,
-                "Il calendario è cambiato: ricarica il tour prima di salvare per conservare le nuove regole",
+                "Il calendario è cambiato: ricarica il tour prima di salvare per conservare le modifiche operative",
               );
             if (
               !old &&
@@ -1220,8 +1353,10 @@ export async function platformApi(request: Request, path: string[]) {
                 slot.closed = true;
                 return true;
               });
+              reconcileRemovedClosures(old, input);
               generateScheduledSlots(input, now, bookedSlots);
             } else {
+              reconcileRemovedClosures(old, input);
               generateScheduledSlots(input);
             }
             const index = s.tours.findIndex((t) => t.id === input.id);

@@ -46,7 +46,6 @@ export default async function Page() {
         />
         <BlogGuideList
           items={c.gallery.filter((item) => item.channel === "useful")}
-          layout="list"
         />
         <div className={ui.usefulActions}>
           <Link href="/faq" className="button-primary">

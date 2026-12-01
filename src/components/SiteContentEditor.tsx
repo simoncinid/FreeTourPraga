@@ -300,7 +300,11 @@ export function SiteContentEditor({
             onUploading={setArticleUploading}
             createSignal={createSignal}
             onCreateHandled={onCreateHandled}
-            publish={() => save(c)}
+            publish={async (gallery) => {
+              const next = gallery ? { ...c, gallery } : c;
+              if (gallery) setC(next);
+              return save(next);
+            }}
           />
         </fieldset>
         <div className="articles-workspace-footer">

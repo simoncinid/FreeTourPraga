@@ -68,7 +68,7 @@ const file = () =>
   resolve(process.env.PLATFORM_DATA_FILE || ".data/platform.json");
 function hydrate(state: PlatformState, generateSlots = true) {
   ensureWpAffiliates(state);
-  state.closedDates ??= [];
+  delete (state as { closedDates?: string[] }).closedDates;
   state.ota ??= [];
   state.settings = normalizeSettings(state.settings || {});
   releaseExpired(state);

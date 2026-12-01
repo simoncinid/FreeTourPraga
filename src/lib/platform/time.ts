@@ -8,6 +8,23 @@ export const weekdays = [
   { day: 0, short: "Dom", label: "Domenica" },
 ] as const;
 
+/** Giorni della settimana presenti nell'intervallo `from`..`to` (in ordine Lun..Dom). */
+export function weekdaysInRange(from: string, to: string): number[] {
+  if (!from || !to || from > to) return [];
+  if (from === to) {
+    return [new Date(`${from}T12:00:00Z`).getUTCDay()];
+  }
+  const found = new Set<number>();
+  const cursor = new Date(`${from}T12:00:00Z`);
+  for (let i = 0; i < 7; i++) {
+    const iso = cursor.toISOString().slice(0, 10);
+    if (iso > to) break;
+    found.add(cursor.getUTCDay());
+    cursor.setUTCDate(cursor.getUTCDate() + 1);
+  }
+  return weekdays.map(({ day }) => day).filter((day) => found.has(day));
+}
+
 // Creating an Intl formatter loads timezone data. Reuse it across all slots.
 const localFormatter = new Intl.DateTimeFormat("sv-SE", {
     timeZone: "Europe/Prague",

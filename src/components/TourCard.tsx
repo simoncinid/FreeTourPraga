@@ -107,7 +107,14 @@ export function TourCard({ tour, title, editable = false, onRemovePhoto }: {
               </span></li>
             )}
             <li><Timer size={18} aria-hidden /><TourEditableText tour={tour} path="durationLabel" text={tour.durationLabel || minutesToLabel(tour.durationMinutes)} editable={editable} /></li>
-            <li><Languages size={18} aria-hidden /><span>Include: guida in {tour.language.toLocaleLowerCase("it")}</span></li>
+            <li>
+              <Languages size={18} aria-hidden />
+              <span>
+                Include:{" "}
+                {tour.includeLabel?.trim() ||
+                  `guida in ${tour.language.toLocaleLowerCase("it")}`}
+              </span>
+            </li>
             <li>
               <Footprints size={18} aria-hidden /><span>Intensità · {intensityLabel}</span>
               <span className={styles.tourCardIntensityDots} aria-label={`${intensity} su 5`} role="img">

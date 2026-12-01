@@ -2,8 +2,8 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { ArrowUpRight, ChevronLeft, ChevronRight, Search } from "lucide-react";
-import { useMemo, useState } from "react";
+import { ChevronLeft, ChevronRight, Search } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
 import { guideImage } from "@/lib/guide-media";
 import { guidePath } from "@/lib/public-paths";
 import type { SiteContent } from "@/lib/platform/content";
@@ -12,21 +12,23 @@ import styles from "./blog-guide-list.module.css";
 
 type Guide = SiteContent["gallery"][number];
 
-const PAGE_SIZE = {
-  list: 5,
-  grid: 6,
-} as const;
+function pageSizeForWidth(width: number) {
+  if (width >= 1280) return 10; // 5 × 2
+  if (width >= 768) return 8; // 4 × 2
+  return 4; // 2 × 2
+}
 
-export function BlogGuideList({
-  items,
-  layout,
-}: {
-  items: Guide[];
-  layout: "list" | "grid";
-}) {
+export function BlogGuideList({ items }: { items: Guide[] }) {
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(1);
-  const pageSize = PAGE_SIZE[layout];
+  const [pageSize, setPageSize] = useState(4);
+
+  useEffect(() => {
+    const sync = () => setPageSize(pageSizeForWidth(window.innerWidth));
+    sync();
+    window.addEventListener("resize", sync);
+    return () => window.removeEventListener("resize", sync);
+  }, []);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLocaleLowerCase("it");
@@ -73,7 +75,7 @@ export function BlogGuideList({
       </label>
 
       {filtered.length ? (
-        <div className={layout === "grid" ? styles.grid : styles.list}>
+        <div className={styles.grid}>
           {visible.map((guide) => (
             <Link
               key={guide.title}
@@ -86,11 +88,7 @@ export function BlogGuideList({
                   src={guideImage(guide)}
                   alt={guide.title}
                   fill
-                  sizes={
-                    layout === "list"
-                      ? "(min-width: 768px) 240px, 27vw"
-                      : "(min-width: 768px) 33vw, 86vw"
-                  }
+                  sizes="(min-width: 1280px) 18vw, (min-width: 768px) 22vw, 45vw"
                   className="object-cover"
                 />
               </div>
@@ -101,9 +99,6 @@ export function BlogGuideList({
                 <p className={`body-sm ${styles.articleCaption}`}>
                   {guide.caption}
                 </p>
-                <span className={styles.articleCta}>
-                  Leggi la guida <ArrowUpRight size={15} />
-                </span>
               </div>
             </Link>
           ))}

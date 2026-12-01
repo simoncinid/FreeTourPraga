@@ -1,14 +1,25 @@
 .workspace {
-  height: 100%;
+  height: auto;
   min-height: 0;
   display: flex;
   flex-direction: column;
   gap: 14px;
+  overflow: visible;
+}
+.workspaceFill {
+  height: 100%;
+  overflow: hidden;
 }
 .workspace > [hidden] {
   display: none !important;
 }
 .embedded {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.embedded > :global(.tour-visual-editor) {
   flex: 1;
   min-height: 0;
 }
@@ -40,7 +51,9 @@
   display: flex;
   flex-direction: column;
   gap: 18px;
-  min-height: 0;
+  min-height: auto;
+  flex-shrink: 0;
+  overflow: visible;
 }
 .sectionHead {
   display: flex;
@@ -67,6 +80,14 @@
 .three label {
   min-width: 0;
 }
+.three :global(.col-span-full) {
+  grid-column: 1 / -1;
+}
+.three textarea.text-input {
+  min-height: 96px;
+  height: auto;
+  resize: vertical;
+}
 .workspace .three :is(input, select) {
   min-height: 36px;
   height: 36px;
@@ -77,6 +98,36 @@
   align-items: center !important;
   gap: 8px !important;
   font-size: 12px !important;
+}
+.addDayRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.addDayRow > input {
+  flex: 1;
+  min-width: 0;
+}
+.addDayBtn {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 36px;
+  width: 36px;
+  height: 36px;
+  min-height: 36px;
+  padding: 0;
+  border: 1.5px solid rgb(var(--primary));
+  border-radius: 8px;
+  background: #fff;
+  color: rgb(var(--primary));
+  box-sizing: border-box;
+}
+.addDayBtn:hover:not(:disabled) {
+  background: rgb(var(--primary) / 0.08);
+}
+.addDayBtn:disabled {
+  opacity: 0.45;
 }
 .weekdays {
   display: flex;

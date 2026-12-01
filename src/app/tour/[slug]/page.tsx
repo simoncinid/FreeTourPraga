@@ -227,6 +227,9 @@ export default async function TourDetailPage({ params, searchParams }: Props) {
               ["esperienza", label("navDescrizione", "Descrizione")],
               ["dettagli", label("navItinerario", "Itinerario")],
               ["incontro", label("navInfo", "Informazioni utili")],
+              ...(tour.showTourNotes && tour.tourNotes?.trim()
+                ? [["note-tour", "Note tour"] as const]
+                : []),
               ["cancellazione", label("navCancellazione", "Cancellazione")],
               ["punto-incontro", label("navIncontro", "Punto di incontro")],
               ["recensioni", label("navRecensioni", "Recensioni")],
@@ -316,6 +319,17 @@ export default async function TourDetailPage({ params, searchParams }: Props) {
                 </div>
               </div>
             </section>
+            {!!tour.showTourNotes && !!tour.tourNotes?.trim() && (
+              <section id="note-tour" className="card grid gap-3 p-6">
+                <h2
+                  className="display-md"
+                  style={{ color: "rgb(var(--primary))" }}
+                >
+                  Note tour
+                </h2>
+                <p className="body-md whitespace-pre-wrap">{tour.tourNotes}</p>
+              </section>
+            )}
             <section id="cancellazione" className="card grid gap-3 p-6">
               <h2 className="display-md">
                 {label("headingCancellazione", "Cancellazione")}

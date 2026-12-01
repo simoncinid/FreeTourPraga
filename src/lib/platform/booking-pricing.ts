@@ -9,7 +9,7 @@ import { amountPaid, fullyPaid, paymentState } from "./booking-states";
 import { slotFor } from "./booking";
 import type { PlatformState, Reservation } from "./model";
 import { multiTourDiscounts } from "./multi-tour-discount";
-import { isClosed, isTourClosed } from "./scheduling";
+import { isTourClosed } from "./scheduling";
 import { HttpError } from "./security";
 
 type PriceUpdate = {
@@ -85,7 +85,6 @@ export function updateReservationPricing(
     if (
       delta > 0 &&
       (slot.closed ||
-        isClosed(state, slot.startsAt) ||
         isTourClosed(tour, slot.startsAt) ||
         Date.parse(slot.startsAt) < Date.now() + bookingLeadMs(tour))
     )

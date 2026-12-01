@@ -59,6 +59,7 @@ function enqueueExpiredEmail(state: PlatformState, booking: Reservation) {
     pagamento:
       "La prenotazione è scaduta perché non abbiamo ricevuto il tuo messaggio WhatsApp entro i tempi indicati.",
     nota: "",
+    note_tour: tour?.tourNotes?.trim() || "",
     cancellazione: "",
     rimborso: "0 EUR",
     customerSubject: "Prenotazione scaduta",

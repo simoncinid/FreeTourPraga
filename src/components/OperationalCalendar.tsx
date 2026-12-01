@@ -7,7 +7,6 @@ import { createPortal } from "react-dom";
 import Link from "next/link";
 import {
   CalendarClock,
-  CalendarDays,
   CalendarRange,
   ChevronDown,
   ChevronLeft,
@@ -15,12 +14,19 @@ import {
   Filter,
   LockOpen,
   Settings2,
-  Sun,
   Trash2,
 } from "lucide-react";
 import { parseCalendarTimes } from "@/lib/platform/calendar-times";
+import { listTourClosures } from "@/lib/platform/annual-closures";
 import type { CatalogTour } from "@/lib/platform/model";
-import { weekdays, pragueLocal } from "@/lib/platform/time";
+import { pragueLocal } from "@/lib/platform/time";
+import {
+  ClosureFormFields,
+  createInitialClosureDraft,
+  validateClosureDraft,
+} from "./ClosureFormFields";
+import closureCss from "./closure-form.module.css";
+import { extractTourKnownTimes } from "./TourOperationsEditor";
 import {
   inferredTourCode,
   tourCodeSort,
@@ -55,12 +61,6 @@ const MONTH_SHORT = [
   "Nov",
   "Dic",
 ];
-const RULE_ACTIONS = {
-  close: "Chiudi",
-  open: "Apri o aggiungi orari",
-  capacity: "Modifica capienza",
-  remove: "Elimina orari indicati",
-};
 
 function monthBounds(month: string) {
   const [y, m] = month.split("-").map(Number);
@@ -101,9 +101,9 @@ export function OperationalCalendar({
   tours,
   busy,
   save,
+  saveClosure,
   fixedTourId,
   initialTourId,
-  closedDates = [],
   notices = [],
   refresh,
 }: {
@@ -112,10 +112,11 @@ export function OperationalCalendar({
   fixedTourId?: string;
   /** Preseleziona il filtro tour (es. da scheda tour → Calendario). */
   initialTourId?: string;
-  closedDates?: string[];
   notices?: { id: string; text: string; at: string }[];
   refresh: (signal?: AbortSignal) => Promise<void>;
   save: (body: unknown) => Promise<unknown>;
+  saveClosure?: (body: unknown) => Promise<unknown>;
+  saveAnnual?: (body: unknown) => Promise<unknown>;
 }) {
   useEffect(() => {
     if (busy) return;
@@ -174,20 +175,17 @@ export function OperationalCalendar({
   const [mark, setMark] = useState<{ from: string; to: string } | null>(null);
   const [from, setFrom] = useState(today);
   const [to, setTo] = useState(monthBounds(today.slice(0, 7)).to);
-  const [days, setDays] = useState<number[]>([1, 2, 3, 4, 5, 6, 0]);
-  const [bulkTimes, setBulkTimes] = useState("");
-  const [bulkAction, setBulkAction] = useState("close");
-  const [bulkCapacity, setBulkCapacity] = useState(25);
-  const [ruleId, setRuleId] = useState("");
   const [bulkOpen, setBulkOpen] = useState(false);
+  const [closureDraft, setClosureDraft] = useState(() =>
+    createInitialClosureDraft(today),
+  );
+  const [closureError, setClosureError] = useState("");
   const [newTime, setNewTime] = useState("10:00");
   const [newTourId, setNewTourId] = useState("");
   const [slotCapacity, setSlotCapacity] = useState<Record<string, number>>({});
   const [slotTourFilter, setSlotTourFilter] = useState("");
   const [expandedSlotId, setExpandedSlotId] = useState<string | null>(null);
-  const [dayFilter, setDayFilter] = useState<"all" | "week" | "weekend">("all");
   const [yearDraft, setYearDraft] = useState<string | null>(null);
-  const [limitToPicked, setLimitToPicked] = useState(false);
   const [historySlot, setHistorySlot] = useState<HTMLElement | null>(null);
 
   const [previousTours, setPreviousTours] = useState(tours);
@@ -243,13 +241,79 @@ export function OperationalCalendar({
   const iso = (d: Date) => d.toISOString().slice(0, 10);
   const viewDays =
     Math.round((Date.parse(viewEnd) - Date.parse(viewStart)) / 86400000) + 1;
-  const tourMenuLabel = allSelected
-    ? "Tutti i tour"
-    : ids.length === 1
-      ? tours.find((t) => t.id === ids[0])?.title || "1 tour"
+  const tourMenuLabel = (() => {
+    if (allSelected) return "Tutti";
+    if (!ids.length) return "Nessun tour";
+    if (ids.length === 1) {
+      const tour = tours.find((t) => t.id === ids[0]);
+      return tour ? tourFilterLabel(tour) : "1 tour";
+    }
+    const words = [
+      "",
+      "",
+      "Due",
+      "Tre",
+      "Quattro",
+      "Cinque",
+      "Sei",
+      "Sette",
+      "Otto",
+      "Nove",
+      "Dieci",
+    ];
+    return words[ids.length]
+      ? `${words[ids.length]} tour`
       : `${ids.length} tour`;
+  })();
   const single = ids.length === 1 ? tours.find((t) => t.id === ids[0]) : undefined;
-  const editingRule = single?.calendarRules?.find((rule) => rule.id === ruleId);
+  const knownTimes = useMemo(() => {
+    const set = new Set<string>();
+    for (const tour of selected) {
+      for (const time of extractTourKnownTimes(tour)) set.add(time);
+    }
+    return [...set].sort();
+  }, [selected]);
+
+  const activeClosuresGrouped = useMemo(() => {
+    const groups = new Map<
+      string,
+      {
+        key: string;
+        periodLabel: string;
+        timesLabel: string;
+        repeatLabel: string;
+        targets: {
+          tourId: string;
+          source: "closure" | "annual" | "rule";
+          sourceId: string;
+        }[];
+      }
+    >();
+    for (const tour of selected) {
+      for (const row of listTourClosures(tour)) {
+        const timesLabel = row.times.length
+          ? row.times.join(", ")
+          : "Tutto il giorno";
+        const groupKey = `${row.sortKey}|${row.periodLabel}|${timesLabel}|${row.repeatLabel}`;
+        const existing = groups.get(groupKey);
+        const target = {
+          tourId: tour.id,
+          source: row.source,
+          sourceId: row.sourceId,
+        };
+        if (existing) existing.targets.push(target);
+        else
+          groups.set(groupKey, {
+            key: groupKey,
+            periodLabel: row.periodLabel,
+            timesLabel,
+            repeatLabel: row.repeatLabel,
+            targets: [target],
+          });
+      }
+    }
+    return [...groups.values()];
+  }, [selected]);
 
   const slotsByDate = new Map<string, Array<CatalogTour["slots"][number] & {
     tourTitle: string;
@@ -257,7 +321,6 @@ export function OperationalCalendar({
     time: string;
     minParticipants?: number;
   }>>();
-  const globallyClosed = new Set(closedDates);
   for (const tour of selected) {
     for (const slot of tour.slots) {
       if (slot.removed && slot.reserved === 0) continue;
@@ -267,7 +330,7 @@ export function OperationalCalendar({
       slots.push({
           ...slot,
           tourId: tour.id,
-          closed: slot.closed || globallyClosed.has(date),
+          closed: slot.closed,
           tourTitle: tour.title,
           date,
           time: local.slice(11, 16),
@@ -348,48 +411,82 @@ export function OperationalCalendar({
     }
   }
 
-  async function applyBulk(nextFrom: string, nextTo: string, nextAction = bulkAction) {
-    const parsed = parseCalendarTimes(bulkTimes);
-    if (!parsed.ok) {
-      setMessage(parsed.error);
+  async function submitClosureDraft() {
+    if (!ids.length) {
+      setClosureError("Seleziona almeno un tour.");
       return;
     }
-    if (!days.length) {
-      setMessage("Seleziona almeno un giorno della settimana.");
+    const validated = validateClosureDraft(closureDraft, picked);
+    if (!validated.ok) {
+      setClosureError(validated.error);
       return;
     }
-    if (
-      nextAction !== "close" &&
-      nextAction !== "restore" &&
-      nextAction !== "remove" &&
-      bulkCapacity < 1
-    ) {
-      setMessage("Indica la capienza.");
+    if (!saveClosure) {
+      await run({
+        from: validated.from,
+        to: validated.to,
+        dates: validated.dates,
+        weekdays: validated.weekdays,
+        times: validated.times,
+        action: "close",
+      });
+      setBulkOpen(false);
       return;
     }
-    await run({
-      from: nextFrom,
-      to: nextTo,
-      weekdays: days,
-      times: parsed.times,
-      action: nextAction,
-      ruleId:
-        nextAction === "restore" || (limitToPicked && picked.length)
-          ? undefined
-          : editingRule?.id,
-      ...(limitToPicked && picked.length
-        ? { dates: [...picked].sort() }
-        : {}),
-      capacity:
-        nextAction === "close" || nextAction === "restore" || nextAction === "remove"
-          ? undefined
-          : bulkCapacity,
-    });
+    try {
+      const result = (await saveClosure({
+        action: "add",
+        tourIds: ids,
+        from: validated.from,
+        to: validated.to,
+        dates: validated.dates,
+        weekdays: validated.weekdays,
+        times: validated.times,
+        repeat: validated.repeat,
+        years: validated.years,
+      })) as { warnings?: string[]; label?: string } | null;
+      setMessage(
+        [
+          result?.label
+            ? `Chiusura applicata: ${result.label}.`
+            : "Chiusura salvata.",
+          ...(result?.warnings ?? []),
+        ]
+          .filter(Boolean)
+          .join(" "),
+      );
+      setClosureError("");
+      setPicked([]);
+      setBulkOpen(false);
+    } catch (error) {
+      setClosureError(
+        error instanceof Error ? error.message : "Modifica non salvata.",
+      );
+    }
+  }
+
+  async function removeGroupedClosure(
+    targets: {
+      tourId: string;
+      source: "closure" | "annual" | "rule";
+      sourceId: string;
+    }[],
+  ) {
+    if (!saveClosure || !targets.length) return;
+    try {
+      await saveClosure({ action: "remove", targets });
+      setMessage("Chiusura rimossa.");
+    } catch (error) {
+      setClosureError(
+        error instanceof Error
+          ? error.message
+          : "Impossibile rimuovere la chiusura.",
+      );
+    }
   }
 
   function goToday() {
     setMark(null);
-    setDayFilter("all");
     setMonth(today.slice(0, 7));
     setFrom(today);
     setTo(monthBounds(today.slice(0, 7)).to);
@@ -408,13 +505,6 @@ export function OperationalCalendar({
       return;
     }
     if (nextFrom && nextTo) setMessage("Scegli un intervallo valido di massimo un anno.");
-  }
-
-  function dayVisible(date: string) {
-    const day = weekday(date);
-    if (dayFilter === "week") return day >= 1 && day <= 5;
-    if (dayFilter === "weekend") return day === 0 || day === 6;
-    return true;
   }
 
   function pickDay(date: string, shiftKey: boolean) {
@@ -531,13 +621,8 @@ export function OperationalCalendar({
                   : "Programmazione"
               }
               onClick={() => {
-                if (picked.length) {
-                  const sorted = [...picked].sort();
-                  setFrom(sorted[0]);
-                  setTo(sorted[sorted.length - 1]);
-                  setDays([...new Set(sorted.map((date) => weekday(date)))]);
-                  setLimitToPicked(true);
-                } else setLimitToPicked(false);
+                setClosureDraft(createInitialClosureDraft(today, picked));
+                setClosureError("");
                 setBulkOpen(true);
               }}
             >
@@ -551,10 +636,10 @@ export function OperationalCalendar({
             </button>
             {!fixedTourId && (
               <details className="calendar-tour-menu">
-                <summary title={tourMenuLabel} aria-label="Filtra tour">
+                <summary title={tourMenuLabel} aria-label={`Filtra tour: ${tourMenuLabel}`}>
                   <Filter size={16} className="calendar-mv-icon" />
                   <span className="table-cell-line calendar-btn-label">
-                    Filtra tour
+                    {tourMenuLabel}
                   </span>
                 </summary>
                 <div
@@ -598,48 +683,15 @@ export function OperationalCalendar({
             )}
             {calendarMv && settingsLink}
             {calendarMv && (
-              <>
-                <button
-                  type="button"
-                  className="button-secondary calendar-icon-btn calendar-mv-dayfilter"
-                  aria-label="Settimanale"
-                  title="Settimanale"
-                  aria-pressed={dayFilter === "week"}
-                  onClick={() =>
-                    setDayFilter((value) =>
-                      value === "week" ? "all" : "week",
-                    )
-                  }
-                >
-                  <CalendarDays size={16} className="calendar-mv-icon" />
-                </button>
-                <button
-                  type="button"
-                  className="button-secondary calendar-icon-btn calendar-mv-dayfilter"
-                  aria-label="Weekend"
-                  title="Weekend"
-                  aria-pressed={dayFilter === "weekend"}
-                  onClick={() =>
-                    setDayFilter((value) =>
-                      value === "weekend" ? "all" : "weekend",
-                    )
-                  }
-                >
-                  <Sun
-                    size={16}
-                    className="calendar-mv-icon calendar-mv-icon-weekend"
-                  />
-                </button>
-                <button
-                  type="button"
-                  className="button-secondary calendar-icon-btn calendar-mv-dayfilter"
-                  aria-label="Oggi"
-                  title="Oggi"
-                  onClick={goToday}
-                >
-                  <CalendarRange size={16} className="calendar-mv-icon" />
-                </button>
-              </>
+              <button
+                type="button"
+                className="button-secondary calendar-icon-btn calendar-mv-dayfilter"
+                aria-label="Oggi"
+                title="Oggi"
+                onClick={goToday}
+              >
+                <CalendarRange size={16} className="calendar-mv-icon" />
+              </button>
             )}
           </div>
           <div className="calendar-nav-filters">
@@ -673,51 +725,16 @@ export function OperationalCalendar({
               />
             </label>
             {!calendarMv && (
-              <>
-                <button
-                  type="button"
-                  className="button-secondary calendar-icon-btn"
-                  aria-label="Settimanale"
-                  title="Settimanale"
-                  aria-pressed={dayFilter === "week"}
-                  onClick={() =>
-                    setDayFilter((value) =>
-                      value === "week" ? "all" : "week",
-                    )
-                  }
-                >
-                  <CalendarDays size={16} className="calendar-mv-icon" />
-                  <span className="calendar-btn-label">Settimanale</span>
-                </button>
-                <button
-                  type="button"
-                  className="button-secondary calendar-icon-btn"
-                  aria-label="Weekend"
-                  title="Weekend"
-                  aria-pressed={dayFilter === "weekend"}
-                  onClick={() =>
-                    setDayFilter((value) =>
-                      value === "weekend" ? "all" : "weekend",
-                    )
-                  }
-                >
-                  <Sun
-                    size={16}
-                    className="calendar-mv-icon calendar-mv-icon-weekend"
-                  />
-                  <span className="calendar-btn-label">Weekend</span>
-                </button>
-                <button
-                  type="button"
-                  className="button-secondary calendar-icon-btn"
-                  aria-label="Oggi"
-                  title="Oggi"
-                  onClick={goToday}
-                >
-                  <CalendarRange size={16} className="calendar-mv-icon" />
-                  <span className="calendar-btn-label">Oggi</span>
-                </button>
-              </>
+              <button
+                type="button"
+                className="button-secondary calendar-icon-btn"
+                aria-label="Oggi"
+                title="Oggi"
+                onClick={goToday}
+              >
+                <CalendarRange size={16} className="calendar-mv-icon" />
+                <span className="calendar-btn-label">Oggi</span>
+              </button>
             )}
           </div>
         </div>
@@ -832,8 +849,7 @@ export function OperationalCalendar({
               ];
               return cells.map(({ date, outside }) => {
                 const slots = slotsOn(date);
-                const visible = outside || dayVisible(date);
-                const rows = (visible ? slots : [])
+                const rows = slots
                   .slice()
                   .sort(
                     (a, b) =>
@@ -894,7 +910,7 @@ export function OperationalCalendar({
                 return (
                   <div
                     key={date}
-                    className={`calendar-day${checked ? " cal-picked" : ""}${marked ? " cal-marked" : ""}${visible ? "" : " cal-muted"}`}
+                    className={`calendar-day${checked ? " cal-picked" : ""}${marked ? " cal-marked" : ""}`}
                   >
                     <label className="calendar-day-check">
                       <input
@@ -943,145 +959,130 @@ export function OperationalCalendar({
       {bulkOpen && (
         <RecordDrawer
           title="Programmazione"
-          subtitle="Operazioni di massa sul calendario"
-          close={() => setBulkOpen(false)}
+          subtitle="Chiusure per i tour selezionati"
+          close={() => {
+            setBulkOpen(false);
+            setClosureError("");
+          }}
           locked={busy}
         >
           <form
             className="calendar-program-panel"
             onSubmit={(event) => {
               event.preventDefault();
-              void applyBulk(from, to);
+              void submitClosureDraft();
             }}
           >
-            {picked.length > 0 && (
-              <label className="calendar-picked-limit">
-                <input
-                  type="checkbox"
-                  checked={limitToPicked}
-                  onChange={(event) => setLimitToPicked(event.target.checked)}
-                />
-                Solo i {picked.length} giorni spuntati in griglia
-              </label>
-            )}
-            {!!single?.calendarRules?.length && (
-              <label>
-                Regole salvate
-                <select
-                  className="text-input"
-                  value={editingRule?.id ?? ""}
-                  onChange={(event) => {
-                    const rule = single.calendarRules?.find(
-                      (item) => item.id === event.target.value,
-                    );
-                    setRuleId(rule?.id ?? "");
-                    if (!rule) return;
-                    setFrom(rule.from);
-                    setTo(rule.to);
-                    setDays(rule.weekdays);
-                    setBulkTimes(rule.times.join(", "));
-                    setBulkAction(rule.action);
-                    setBulkCapacity(
-                      rule.capacity ?? single.schedule?.capacity ?? single.maxGuests,
-                    );
-                  }}
-                >
-                  <option value="">Nuova regola</option>
-                  {single.calendarRules.map((rule) => (
-                    <option key={rule.id} value={rule.id}>
-                      {RULE_ACTIONS[rule.action as keyof typeof RULE_ACTIONS]} ·{" "}
-                      {rule.from} – {rule.to}
-                      {rule.times.length > 0 ? ` · ${rule.times.join(", ")}` : ""}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-            <fieldset className="calendar-program-days">
-              <legend>Giorni della settimana</legend>
-              <div className="calendar-weekdays">
-                {weekdays.map(({ day: index, short: label }) => (
-                  <label key={label}>
+            <fieldset className="calendar-program-tours">
+              <legend>
+                Tour ·{" "}
+                {allSelected
+                  ? "tutti"
+                  : ids.length === 1
+                    ? "1 selezionato"
+                    : `${ids.length} selezionati`}
+              </legend>
+              {fixedTourId ? (
+                <p className="calendar-program-hint">
+                  {(() => {
+                    const tour =
+                      orderedTours.find((item) => item.id === fixedTourId) ||
+                      selected[0];
+                    return tour ? tourFilterLabel(tour) : "Tour corrente";
+                  })()}
+                </p>
+              ) : (
+                <div className="calendar-program-tour-list">
+                  <label>
                     <input
                       type="checkbox"
-                      checked={days.includes(index)}
-                      onChange={(event) =>
-                        setDays(
-                          event.target.checked
-                            ? [...days, index]
-                            : days.filter((day) => day !== index),
+                      checked={allSelected}
+                      onChange={(e) =>
+                        setIds(
+                          e.target.checked
+                            ? orderedTours.map((t) => t.id)
+                            : [],
                         )
                       }
                     />
-                    {label}
+                    <span>Tutti i tour</span>
                   </label>
-                ))}
-              </div>
-            </fieldset>
-            <label>
-              Operazione
-              <select
-                className="text-input"
-                value={bulkAction}
-                onChange={(e) => setBulkAction(e.target.value)}
-              >
-                {Object.entries(RULE_ACTIONS).map(([value, label]) => (
-                  <option key={value} value={value}>
-                    {label}
-                  </option>
-                ))}
-                <option value="restore">Ripristina programmazione base</option>
-              </select>
-            </label>
-            <label>
-              Orari
-              <input
-                className="text-input"
-                value={bulkTimes}
-                placeholder="Tutti · 10:00, 14:30"
-                onChange={(e) => setBulkTimes(e.target.value)}
-              />
-            </label>
-            {bulkAction !== "close" &&
-              bulkAction !== "restore" &&
-              bulkAction !== "remove" && (
-                <label>
-                  Posti
-                  <input
-                    className="text-input"
-                    type="number"
-                    min={1}
-                    max={10000}
-                    value={bulkCapacity}
-                    onChange={(e) => setBulkCapacity(Number(e.target.value))}
-                  />
-                </label>
+                  {orderedTours.map((tour) => (
+                    <label key={tour.id}>
+                      <input
+                        type="checkbox"
+                        checked={ids.includes(tour.id)}
+                        onChange={(e) =>
+                          setIds(
+                            e.target.checked
+                              ? [...ids, tour.id]
+                              : ids.filter((id) => id !== tour.id),
+                          )
+                        }
+                      />
+                      <span title={tour.title}>{tourFilterLabel(tour)}</span>
+                    </label>
+                  ))}
+                </div>
               )}
-            <div className="calendar-program-range">
-              <label>
-                Dal
-                <input
-                  className="text-input"
-                  type="date"
-                  value={from}
-                  onChange={(e) => setFrom(e.target.value)}
-                />
-              </label>
-              <label>
-                Al
-                <input
-                  className="text-input"
-                  type="date"
-                  value={to}
-                  min={from}
-                  onChange={(e) => setTo(e.target.value)}
-                />
-              </label>
-            </div>
-            <p className="calendar-program-hint">
-              Applica esegue l’operazione sul periodo Dal–Al. I tasti sotto sono
-              scorciatoie: mese aperto in calendario, oppure tutto l’anno.
-            </p>
+              {!ids.length && (
+                <p className="calendar-program-hint">
+                  Seleziona almeno un tour in alto.
+                </p>
+              )}
+            </fieldset>
+
+            <ClosureFormFields
+              draft={closureDraft}
+              onChange={(next) => {
+                setClosureDraft(next);
+                if (closureError) setClosureError("");
+              }}
+              knownTimes={knownTimes}
+              pickedDates={picked}
+              error={closureError}
+            />
+
+            {activeClosuresGrouped.length > 0 && !!saveClosure && (
+              <details className={closureCss.activeClosures}>
+                <summary>
+                  <span>
+                    Chiusure attive ({activeClosuresGrouped.length})
+                  </span>
+                  <ChevronDown size={15} aria-hidden />
+                </summary>
+                <ul className={closureCss.activeList}>
+                  {activeClosuresGrouped.map((group) => (
+                    <li key={group.key} className={closureCss.activeItem}>
+                      <div className={closureCss.activeMeta}>
+                        <strong>{group.periodLabel}</strong>
+                        <span>
+                          {group.timesLabel} · {group.repeatLabel}
+                          {selected.length > 1
+                            ? ` · ${group.targets.length} tour`
+                            : ""}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        className={`${recordsCss.icon} ${recordsCss.danger}`}
+                        disabled={busy}
+                        aria-label={`Rimuovi chiusura ${group.periodLabel}`}
+                        title={
+                          selected.length > 1
+                            ? "Rimuovi dai tour selezionati"
+                            : "Rimuovi da questo tour"
+                        }
+                        onClick={() => void removeGroupedClosure(group.targets)}
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
+
             <footer className={recordsCss.drawerFooter}>
               <div className="calendar-program-actions">
                 <button
@@ -1089,38 +1090,7 @@ export function OperationalCalendar({
                   type="submit"
                   disabled={busy || !ids.length}
                 >
-                  {editingRule && bulkAction !== "restore"
-                    ? "Salva regola sull’intervallo"
-                    : "Applica all’intervallo"}
-                </button>
-                <button
-                  className="button-secondary"
-                  type="button"
-                  disabled={busy || !ids.length}
-                  onClick={() => {
-                    const bounds = monthBounds(month);
-                    setFrom(bounds.from);
-                    setTo(bounds.to);
-                    void applyBulk(bounds.from, bounds.to);
-                  }}
-                >
-                  Applica al mese ({MONTH_NAMES[mo - 1]})
-                </button>
-                <button
-                  className="button-secondary"
-                  type="button"
-                  disabled={busy || !ids.length}
-                  onClick={() => void applyBulk(`${year}-01-01`, `${year}-12-31`)}
-                >
-                  Applica a tutto il {year}
-                </button>
-                <button
-                  className="button-secondary"
-                  type="button"
-                  disabled={busy || !ids.length}
-                  onClick={() => void applyBulk(from, to, "restore")}
-                >
-                  Ripristina orari base sull’intervallo
+                  Applica chiusura
                 </button>
               </div>
             </footer>
@@ -1516,6 +1486,26 @@ export function OperationalCalendar({
                     const parsed = parseCalendarTimes(times);
                     if (!parsed.ok) {
                       setMessage(parsed.error);
+                      return;
+                    }
+                    if (action === "close" && saveClosure) {
+                      void saveClosure({
+                        action: "add",
+                        tourIds: ids,
+                        from: modalDates[0],
+                        to: modalDates[modalDates.length - 1],
+                        dates: modalDates,
+                        times: parsed.times,
+                        repeat: "none",
+                      }).then(
+                        () => setMessage("Chiusura salvata."),
+                        (error: unknown) =>
+                          setMessage(
+                            error instanceof Error
+                              ? error.message
+                              : "Modifica non salvata.",
+                          ),
+                      );
                       return;
                     }
                     void run({

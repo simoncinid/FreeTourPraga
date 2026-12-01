@@ -1,0 +1,2 @@
+-- AlterTable
+ALTER TABLE "Tour" ADD COLUMN IF NOT EXISTS "includeLabel" TEXT NOT NULL DEFAULT '';

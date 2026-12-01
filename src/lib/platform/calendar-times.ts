@@ -19,22 +19,50 @@ function fromMinutes(total: number): string {
   return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
 }
 
+/** Empty / "tutti" (and variants) → all day = []. */
+export function isAllDayTimesInput(raw: string) {
+  const text = raw.trim().replace(/\u00a0/g, " ").replace(/[·.•]/g, " ");
+  if (!text) return true;
+  const compact = text.toLowerCase().replace(/\s+/g, " ").trim();
+  return (
+    compact === "tutti" ||
+    compact === "tutti." ||
+    (compact.startsWith("tutti ") && !/\d/.test(compact))
+  );
+}
+
+/** Drop "tutti" tokens; if any all-day marker is present, return []. */
+export function sanitizeClosureTimes(times: string[]) {
+  if (!times.length) return [];
+  if (times.some((time) => isAllDayTimesInput(time))) return [];
+  return [
+    ...new Set(
+      times
+        .map((time) => normalizeTime(time) ?? "")
+        .filter((time) => TIME_RE.test(time)),
+    ),
+  ].sort();
+}
+
 export function parseCalendarTimes(
   raw: string,
 ): { ok: true; times: string[] } | { ok: false; error: string } {
   const text = raw.trim().replace(/\u00a0/g, " ");
-  if (!text || /^tutti\.?$/i.test(text)) return { ok: true, times: [] };
+  if (isAllDayTimesInput(text)) return { ok: true, times: [] };
 
   const parts = text
     .split(/[,;]+/)
     .map((part) => part.trim())
     .filter(Boolean);
   if (!parts.length) return { ok: true, times: [] };
+  if (parts.some((part) => isAllDayTimesInput(part)))
+    return { ok: true, times: [] };
 
   const times = new Set<string>();
   for (const part of parts) {
     const rangeParts = part.split(/\s*[-–—]\s*/).map((p) => p.trim());
     if (rangeParts.length === 1) {
+      if (isAllDayTimesInput(rangeParts[0])) return { ok: true, times: [] };
       const time = normalizeTime(rangeParts[0]);
       if (!time) return { ok: false, error: `Orario non valido: “${part}”` };
       times.add(time);

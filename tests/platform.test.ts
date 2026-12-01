@@ -137,6 +137,7 @@ test("last-minute discount applies inside the commercial window", async () => {
     s.settings.lastMinuteEnabled = true;
     s.settings.lastMinuteHours = 48;
     s.settings.lastMinuteDiscountPercent = 20;
+    s.settings.lastMinuteTourIds = [];
     const slot = s.tours[0].slots.find((x) => x.id === "old-town-4")!;
     slot.startsAt = new Date(Date.now() + 24 * 3600000).toISOString();
     slot.endsAt = new Date(Date.now() + 26 * 3600000).toISOString();
@@ -148,8 +149,23 @@ test("last-minute discount applies inside the commercial window", async () => {
   assert.equal(q[0].lastMinuteApplied, true);
   assert.equal(q[0].totalCents, Math.round(2900 * 0.8));
   await transaction((s) => {
+    s.settings.lastMinuteTourIds = ["other-tour"];
+  });
+  assert.equal(
+    quote(await readState(), input("old-town-4"))[0].lastMinuteApplied,
+    false,
+  );
+  await transaction((s) => {
+    s.settings.lastMinuteTourIds = [s.tours[0].id];
+  });
+  assert.equal(
+    quote(await readState(), input("old-town-4"))[0].lastMinuteApplied,
+    true,
+  );
+  await transaction((s) => {
     s.settings.lastMinuteEnabled = false;
     s.settings.lastMinuteDiscountPercent = 0;
+    s.settings.lastMinuteTourIds = [];
     const slot = s.tours[0].slots.find((x) => x.id === "old-town-4")!;
     slot.startsAt = new Date(Date.now() + 12 * 86400000).toISOString();
     slot.endsAt = new Date(Date.now() + 12 * 86400000 + 7200000).toISOString();

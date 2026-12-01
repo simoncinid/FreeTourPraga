@@ -29,6 +29,7 @@ import { FormatToolProvider } from "./FormatTool";
 import type { SiteContent } from "@/lib/platform/content";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
+  Fragment,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -56,7 +57,6 @@ import {
   Download,
   ChevronDown,
   ChevronLeft,
-  ChevronRight,
   CalendarClock,
   Trash2,
   Newspaper,
@@ -72,6 +72,7 @@ import type {
 } from "@/lib/platform/model";
 import type { StaffPublic } from "@/lib/platform/staff";
 import { isFreeTour, minimumContribution, minimumContributionNote } from "@/lib/tour-rules";
+import { tourCodeSort, tourFilterLabel } from "@/lib/tour-code";
 import { pragueLocal } from "@/lib/platform/time";
 import { PriceInput } from "./PriceInput";
 import { amountPaid, bookingLabels, bookingState, paymentLabels, paymentState } from "@/lib/platform/booking-states";
@@ -432,8 +433,20 @@ const adminTimeFormatter = new Intl.DateTimeFormat("it-IT", {
   dateStyle: "short",
   timeStyle: "short",
 });
+const bookingDayFormatter = new Intl.DateTimeFormat("it-IT", {
+  weekday: "long",
+  day: "numeric",
+  month: "long",
+  year: "numeric",
+  timeZone: "UTC",
+});
 function time(value: string) {
   return adminTimeFormatter.format(new Date(value));
+}
+function formatBookingDay(date: string) {
+  if (!date) return "Senza data";
+  const label = bookingDayFormatter.format(new Date(`${date}T12:00:00Z`));
+  return label.charAt(0).toUpperCase() + label.slice(1);
 }
 function slugifyTourTitle(title: string) {
   const base = title
@@ -524,6 +537,7 @@ function blankTour(
     calendarRules: [],
     calendarLog: [],
     closures: [],
+    annualClosures: [],
     seasonalOffers: [],
     commissionRules: [],
     commissionPackageWith: [],
@@ -546,6 +560,9 @@ function blankTour(
     cancellationClause: "",
     guide: "Lorem ipsum",
     language: "Italiano",
+    includeLabel: "guida in italiano",
+    tourNotes: "",
+    showTourNotes: false,
     cardPreview: {
       title: name,
       description: short,
@@ -590,15 +607,12 @@ export function AdminWorkspace() {
     [busy, setBusy] = useState(false),
     [search, setSearch] = useState(""),
     [tourFilter, setTourFilter] = useState(""),
-    [dateFilter, setDateFilter] = useState(""),
     [fromDate, setFromDate] = useState(""),
     [toDate, setToDate] = useState(""),
     [paymentFilter, setPaymentFilter] = useState(""),
-    [slotFilter, setSlotFilter] = useState(""),
     [affiliateFilter, setAffiliateFilter] = useState(
       () => searchParams.get("affiliate") || "",
     ),
-    [bookingsPage, setBookingsPage] = useState(0),
     [affiliateModal, setAffiliateModal] = useState<"new" | Affiliate | null>(
       null,
     ),
@@ -622,7 +636,9 @@ export function AdminWorkspace() {
     [mobileMenuOpen, setMobileMenuOpen] = useState(false),
     [adminMobile, setAdminMobile] = useState(false),
     [bookingsFiltersOpen, setBookingsFiltersOpen] = useState(false),
-    [expandedBookingId, setExpandedBookingId] = useState<string | null>(null),
+    [expandedBookingSlots, setExpandedBookingSlots] = useState<
+      Record<string, boolean>
+    >({}),
     [tourCreateOpen, setTourCreateOpen] = useState(false),
     [newTourTitle, setNewTourTitle] = useState(""),
     [newTourBookingCode, setNewTourBookingCode] = useState(""),
@@ -636,14 +652,13 @@ export function AdminWorkspace() {
   useEffect(() => {
     const next = searchParams.get("affiliate") || "";
     setAffiliateFilter(next);
-    setBookingsPage(0);
   }, [searchParams]);
   useEffect(() => {
     if (section !== "contenuti" || detail === "articoli") setContentChrome(null);
   }, [section, detail]);
   useEffect(() => {
     setMobileMenuOpen(false);
-    setExpandedBookingId(null);
+    setExpandedBookingSlots({});
     setBookingsFiltersOpen(false);
     setTourCreateOpen(false);
   }, [section, detail]);
@@ -761,256 +776,354 @@ export function AdminWorkspace() {
     const day = new Date(`${today}T12:00:00Z`);
     day.setUTCDate(day.getUTCDate() + offset);
     const selected = day.toISOString().slice(0, 10);
-    setDateFilter("");
     setFromDate(selected);
     setToDate(selected);
-    setBookingsPage(0);
   };
   const filtered = data.bookings.filter((b) => {
     const departure = slot(b);
     const date = departure ? pragueLocal(departure.startsAt).slice(0, 10) : "";
     return (!tourFilter || b.tourSlug === tourFilter) &&
-      (!dateFilter || date === dateFilter) &&
       (!fromDate || (date && date >= fromDate)) &&
       (!toDate || (date && date <= toDate)) &&
       (!paymentFilter || paymentState(b) === paymentFilter) &&
-      (!slotFilter || b.slotId === slotFilter) &&
       (!affiliateFilter || b.affiliateCode === affiliateFilter) &&
       [b.name, b.pnr, b.email, b.phone, b.source, b.affiliateCode]
         .join(" ").toLowerCase().includes(search.toLowerCase());
   });
-  const BOOKINGS_PAGE_SIZE = 8;
-  const bookingsSorted = filtered.slice().reverse();
-  const bookingsPageCount = Math.max(
-    1,
-    Math.ceil(bookingsSorted.length / BOOKINGS_PAGE_SIZE),
-  );
-  const bookingsPageSafe = Math.min(bookingsPage, bookingsPageCount - 1);
-  const bookingsVisible = adminMobile
-    ? bookingsSorted
-    : bookingsSorted.slice(
-        bookingsPageSafe * BOOKINGS_PAGE_SIZE,
-        bookingsPageSafe * BOOKINGS_PAGE_SIZE + BOOKINGS_PAGE_SIZE,
-      );
+  const bookingsSorted = filtered.slice().sort((a, b) => {
+    const aStart = slot(a)?.startsAt ?? "";
+    const bStart = slot(b)?.startsAt ?? "";
+    if (!aStart && !bStart) return 0;
+    if (!aStart) return 1;
+    if (!bStart) return -1;
+    return aStart.localeCompare(bStart);
+  });
+  const bookingsByDay = (() => {
+    const days: {
+      date: string;
+      services: {
+        key: string;
+        timeLabel: string;
+        tourTitle: string;
+        bookings: Reservation[];
+        guests: number;
+      }[];
+    }[] = [];
+    const dayIndex = new Map<string, (typeof days)[number]>();
+    for (const booking of bookingsSorted) {
+      const departure = slot(booking);
+      const local = departure ? pragueLocal(departure.startsAt) : "";
+      const date = local ? local.slice(0, 10) : "";
+      const timeLabel = local ? local.slice(11, 16) : "—";
+      const tourTitle =
+        data.tours.find((t) => t.slug === booking.tourSlug)?.title ??
+        booking.tourSlug;
+      const serviceKey = departure?.id
+        ? departure.id
+        : `${booking.tourSlug}|${timeLabel}`;
+      let day = dayIndex.get(date);
+      if (!day) {
+        day = { date, services: [] };
+        dayIndex.set(date, day);
+        days.push(day);
+      }
+      let service = day.services.find((entry) => entry.key === serviceKey);
+      if (!service) {
+        service = {
+          key: serviceKey,
+          timeLabel,
+          tourTitle,
+          bookings: [],
+          guests: 0,
+        };
+        day.services.push(service);
+      }
+      service.bookings.push(booking);
+      service.guests += booking.totalGuests;
+    }
+    return days;
+  })();
   const active = data.bookings.filter(
     (booking) => booking.status !== "cancelled",
   );
-  const table = (rows: Reservation[]) => (
-    <>
-      <div className="bookings-mobile-list">
-        {rows.map((b) => {
-          const open = expandedBookingId === b.id;
-          return (
-            <article
-              className={`bookings-mobile-item${open ? " is-open" : ""}`}
-              key={b.id}
-            >
-              <div className="bookings-mobile-item-head">
-                <button
-                  type="button"
-                  className="bookings-mobile-item-toggle"
-                  aria-expanded={open}
-                  onClick={() =>
-                    setExpandedBookingId((id) => (id === b.id ? null : b.id))
-                  }
-                >
-                  <span className="bookings-mobile-item-name">{b.name}</span>
-                </button>
-                <StatusMenu
-                  value={bookingState(b.status)}
-                  busy={busy}
-                  onChange={(status) => {
-                    if (status === "cancelled") {
-                      if (
-                        !window.confirm(
-                          `Cancellare la prenotazione ${b.pnr}? I posti verranno liberati.`,
-                        )
-                      )
-                        return;
-                      void mutate(
-                        "booking",
-                        {
-                          pnr: b.pnr,
-                          action: "cancel",
-                          reason: "Cancellazione da elenco prenotazioni",
-                        },
-                        "PATCH",
-                      );
-                      return;
-                    }
-                    void mutate(
-                      "booking",
-                      { pnr: b.pnr, action: "update", status },
-                      "PATCH",
+  const updateBookingStatus = (
+    b: Reservation,
+    status: keyof typeof bookingLabels,
+  ) => {
+    if (status === "cancelled") {
+      if (
+        !window.confirm(
+          `Cancellare la prenotazione ${b.pnr}? I posti verranno liberati.`,
+        )
+      )
+        return;
+      void mutate(
+        "booking",
+        {
+          pnr: b.pnr,
+          action: "cancel",
+          reason: "Cancellazione da elenco prenotazioni",
+        },
+        "PATCH",
+      );
+      return;
+    }
+    void mutate(
+      "booking",
+      { pnr: b.pnr, action: "update", status },
+      "PATCH",
+    );
+  };
+  const updateBookingPayment = (
+    b: Reservation,
+    paymentStatus: keyof typeof paymentLabels,
+    nextPaidCents?: number,
+  ) => {
+    void mutate(
+      "booking",
+      {
+        pnr: b.pnr,
+        action: "update",
+        paymentStatus,
+        ...(paymentStatus === "partially_paid"
+          ? { paidCents: nextPaidCents }
+          : {}),
+      },
+      "PATCH",
+    );
+  };
+  const table = () => (
+    <div className="bookings-groups">
+      {!bookingsByDay.length && (
+        <p className="bookings-groups-empty">Nessuna prenotazione presente.</p>
+      )}
+      {bookingsByDay.map((day) => {
+        const dayKey = day.date || "__none";
+        return (
+          <section className="bookings-day is-open" key={dayKey}>
+            <div className="bookings-day-heading">
+              <CalendarDays size={18} aria-hidden />
+              <span>{formatBookingDay(day.date)}</span>
+            </div>
+            <div className="bookings-day-body">
+              <table className="bookings-hierarchy-table">
+                <thead>
+                  <tr>
+                    <th className="bookings-col-time">Orario</th>
+                    <th>Servizio</th>
+                    <th className="bookings-col-meta">Dettaglio</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {day.services.map((service) => {
+                    const slotKey = `${dayKey}|${service.key}`;
+                    const slotOpen = !!expandedBookingSlots[slotKey];
+                    return (
+                      <Fragment key={slotKey}>
+                        <tr
+                          className={`bookings-service-row${slotOpen ? " is-open" : ""}`}
+                        >
+                          <td className="bookings-col-time">
+                            <button
+                              type="button"
+                              className="bookings-service-toggle"
+                              aria-expanded={slotOpen}
+                              onClick={() =>
+                                setExpandedBookingSlots((prev) => ({
+                                  ...prev,
+                                  [slotKey]: !prev[slotKey],
+                                }))
+                              }
+                            >
+                              <ChevronDown size={16} />
+                              <strong>{service.timeLabel}</strong>
+                            </button>
+                          </td>
+                          <td>
+                            <button
+                              type="button"
+                              className="bookings-service-toggle bookings-service-name"
+                              aria-expanded={slotOpen}
+                              onClick={() =>
+                                setExpandedBookingSlots((prev) => ({
+                                  ...prev,
+                                  [slotKey]: !prev[slotKey],
+                                }))
+                              }
+                            >
+                              <span title={service.tourTitle}>
+                                {service.tourTitle}
+                              </span>
+                            </button>
+                          </td>
+                          <td className="bookings-col-meta">
+                            {service.bookings.length} pren. · {service.guests}{" "}
+                            part.
+                          </td>
+                        </tr>
+                        {slotOpen && (
+                          <tr className="bookings-nested-row">
+                            <td colSpan={3}>
+                              <div className="bookings-nested">
+                                <div className="bookings-mobile-list">
+                                  {service.bookings.map((b) => (
+                                    <article
+                                      className="bookings-mobile-item is-open"
+                                      key={b.id}
+                                    >
+                                      <div className="bookings-mobile-item-head">
+                                        <Link
+                                          className="bookings-mobile-item-toggle"
+                                          href={`/admin/prenotazioni/${b.pnr}`}
+                                        >
+                                          <span className="bookings-mobile-item-name">
+                                            {b.name}
+                                          </span>
+                                        </Link>
+                                        <StatusMenu
+                                          value={bookingState(b.status)}
+                                          busy={busy}
+                                          onChange={(status) =>
+                                            updateBookingStatus(b, status)
+                                          }
+                                        />
+                                      </div>
+                                      <Link
+                                        className="bookings-mobile-item-body"
+                                        href={`/admin/prenotazioni/${b.pnr}`}
+                                      >
+                                        <strong>{b.pnr}</strong>
+                                        <p className="text-sm">
+                                          {b.totalGuests} partecipanti ·{" "}
+                                          {b.source}
+                                        </p>
+                                        <div className="flex justify-between gap-3">
+                                          <strong>
+                                            {formatMoney(
+                                              b.totalCents,
+                                              b.currency,
+                                            )}
+                                          </strong>
+                                          <PaymentMenu
+                                            value={paymentState(b)}
+                                            currency={b.currency}
+                                            totalCents={b.totalCents}
+                                            paidCents={amountPaid(b)}
+                                            busy={busy}
+                                            disabled={b.status === "cancelled"}
+                                            onChange={(
+                                              paymentStatus,
+                                              nextPaidCents,
+                                            ) =>
+                                              updateBookingPayment(
+                                                b,
+                                                paymentStatus,
+                                                nextPaidCents,
+                                              )
+                                            }
+                                          />
+                                        </div>
+                                      </Link>
+                                    </article>
+                                  ))}
+                                </div>
+                                <div className="table-wrap bookings-desktop-table">
+                                  <table className="data-table bookings-table bookings-nested-table">
+                                    <thead>
+                                      <tr>
+                                        <th>Id</th>
+                                        <th>Nome</th>
+                                        <th>Partecipanti</th>
+                                        <th>Canale</th>
+                                        <th>Stato</th>
+                                        <th>Pagamento</th>
+                                      </tr>
+                                    </thead>
+                                    <tbody>
+                                      {service.bookings.map((b) => (
+                                        <tr key={b.id}>
+                                          <td>
+                                            <Link
+                                              className="font-bold underline table-cell-line"
+                                              href={`/admin/prenotazioni/${b.pnr}`}
+                                              title={b.pnr}
+                                            >
+                                              {b.pnr}
+                                            </Link>
+                                          </td>
+                                          <td>
+                                            <span
+                                              className="table-cell-line"
+                                              title={b.name}
+                                            >
+                                              {b.name}
+                                            </span>
+                                            <small
+                                              className="table-cell-line"
+                                              title={b.email}
+                                            >
+                                              {b.email}
+                                            </small>
+                                          </td>
+                                          <td>{b.totalGuests}</td>
+                                          <td>
+                                            <span
+                                              className="table-cell-line"
+                                              title={b.source}
+                                            >
+                                              {b.source}
+                                            </span>
+                                          </td>
+                                          <td>
+                                            <StatusMenu
+                                              value={bookingState(b.status)}
+                                              busy={busy}
+                                              onChange={(status) =>
+                                                updateBookingStatus(b, status)
+                                              }
+                                            />
+                                          </td>
+                                          <td>
+                                            <PaymentMenu
+                                              value={paymentState(b)}
+                                              currency={b.currency}
+                                              totalCents={b.totalCents}
+                                              paidCents={amountPaid(b)}
+                                              busy={busy}
+                                              disabled={
+                                                b.status === "cancelled"
+                                              }
+                                              onChange={(
+                                                paymentStatus,
+                                                nextPaidCents,
+                                              ) =>
+                                                updateBookingPayment(
+                                                  b,
+                                                  paymentStatus,
+                                                  nextPaidCents,
+                                                )
+                                              }
+                                            />
+                                          </td>
+                                        </tr>
+                                      ))}
+                                    </tbody>
+                                  </table>
+                                </div>
+                              </div>
+                            </td>
+                          </tr>
+                        )}
+                      </Fragment>
                     );
-                  }}
-                />
-              </div>
-              {open && (
-                <Link
-                  className="bookings-mobile-item-body"
-                  href={`/admin/prenotazioni/${b.pnr}`}
-                >
-                  <strong>{b.pnr}</strong>
-                  <p>{data.tours.find((t) => t.slug === b.tourSlug)?.title}</p>
-                  <p className="text-sm">
-                    {slot(b) ? time(slot(b)!.startsAt) : b.slotId} ·{" "}
-                    {b.totalGuests} partecipanti
-                  </p>
-                  <div className="flex justify-between gap-3">
-                    <strong>{formatMoney(b.totalCents, b.currency)}</strong>
-                    <PaymentMenu
-                      value={paymentState(b)}
-                      currency={b.currency}
-                      totalCents={b.totalCents}
-                      paidCents={amountPaid(b)}
-                      busy={busy}
-                      disabled={b.status === "cancelled"}
-                      onChange={(paymentStatus, nextPaidCents) =>
-                        void mutate(
-                          "booking",
-                          {
-                            pnr: b.pnr,
-                            action: "update",
-                            paymentStatus,
-                            ...(paymentStatus === "partially_paid"
-                              ? { paidCents: nextPaidCents }
-                              : {}),
-                          },
-                          "PATCH",
-                        )
-                      }
-                    />
-                  </div>
-                </Link>
-              )}
-            </article>
-          );
-        })}
-        {!rows.length && <p>Nessuna prenotazione presente.</p>}
-      </div>
-      <div className="table-wrap bookings-desktop-table">
-        <table className="data-table bookings-table">
-          <colgroup>
-            <col className="bookings-col-pnr" />
-            <col className="bookings-col-traveler" />
-            <col className="bookings-col-experience" />
-            <col className="bookings-col-guests" />
-            <col className="bookings-col-total" />
-            <col className="bookings-col-status" />
-            <col className="bookings-col-payment" />
-          </colgroup>
-          <thead>
-            <tr>
-              <th>Prenotazione</th>
-              <th>Viaggiatore</th>
-              <th>Esperienza / partenza</th>
-              <th>Partecipanti</th>
-              <th>Totale</th>
-              <th>Stato</th>
-              <th>Pagamento</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((b) => {
-              const tourTitle =
-                data.tours.find((t) => t.slug === b.tourSlug)?.title ??
-                b.tourSlug;
-              return (
-                <tr key={b.id}>
-                  <td>
-                    <Link
-                      className="font-bold underline table-cell-line"
-                      href={`/admin/prenotazioni/${b.pnr}`}
-                      title={b.pnr}
-                    >
-                      {b.pnr}
-                    </Link>
-                    <small className="table-cell-line" title={b.source}>
-                      {b.source}
-                    </small>
-                  </td>
-                  <td>
-                    <span className="table-cell-line" title={b.name}>
-                      {b.name}
-                    </span>
-                    <small className="table-cell-line" title={b.email}>
-                      {b.email}
-                    </small>
-                  </td>
-                  <td>
-                    <span className="table-cell-line" title={tourTitle}>
-                      {tourTitle}
-                    </span>
-                    <small className="table-cell-line">
-                      {slot(b) ? time(slot(b)!.startsAt) : b.slotId}
-                    </small>
-                  </td>
-                  <td>{b.totalGuests}</td>
-                  <td>{formatMoney(b.totalCents, b.currency)}</td>
-                  <td>
-                    <StatusMenu
-                      value={bookingState(b.status)}
-                      busy={busy}
-                      onChange={(status) => {
-                        if (status === "cancelled") {
-                          if (
-                            !window.confirm(
-                              `Cancellare la prenotazione ${b.pnr}? I posti verranno liberati.`,
-                            )
-                          )
-                            return;
-                          void mutate(
-                            "booking",
-                            {
-                              pnr: b.pnr,
-                              action: "cancel",
-                              reason: "Cancellazione da elenco prenotazioni",
-                            },
-                            "PATCH",
-                          );
-                          return;
-                        }
-                        void mutate(
-                          "booking",
-                          { pnr: b.pnr, action: "update", status },
-                          "PATCH",
-                        );
-                      }}
-                    />
-                  </td>
-                  <td>
-                    <PaymentMenu
-                      value={paymentState(b)}
-                      currency={b.currency}
-                      totalCents={b.totalCents}
-                      paidCents={amountPaid(b)}
-                      busy={busy}
-                      disabled={b.status === "cancelled"}
-                      onChange={(paymentStatus, nextPaidCents) =>
-                        void mutate(
-                          "booking",
-                          {
-                            pnr: b.pnr,
-                            action: "update",
-                            paymentStatus,
-                            ...(paymentStatus === "partially_paid"
-                              ? { paidCents: nextPaidCents }
-                              : {}),
-                          },
-                          "PATCH",
-                        )
-                      }
-                    />
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-        {!rows.length && <p className="p-6">Nessuna prenotazione presente.</p>}
-      </div>
-    </>
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        );
+      })}
+    </div>
   );
   const booking = detail ? data.bookings.find((b) => b.pnr === detail) : null;
   const logout = async () => {
@@ -1432,7 +1545,7 @@ export function AdminWorkspace() {
                 ) : (
                   <div className="bookings-workspace">
                     <details
-                      className="bookings-filters card mb-4"
+                      className="bookings-filters card mb-3"
                       open={adminMobile ? bookingsFiltersOpen : true}
                       onToggle={(e) => {
                         if (adminMobile)
@@ -1445,25 +1558,18 @@ export function AdminWorkspace() {
                         </span>
                         <ChevronDown size={16} />
                       </summary>
-                      <div className="bookings-filters-body grid gap-4 p-5 md:grid-cols-2 xl:grid-cols-6">
+                      <div className="bookings-filters-body grid gap-2 px-3 pt-3 md:grid-cols-2 xl:grid-cols-6">
                         <Field
                           label="Cerca nome, PNR, email"
                           value={search}
-                          onChange={(v) => {
-                            setSearch(v);
-                            setBookingsPage(0);
-                          }}
+                          onChange={setSearch}
                         />
                         <label>
                           Tour
                           <select
                             className="text-input"
                             value={tourFilter}
-                            onChange={(e) => {
-                              setTourFilter(e.target.value);
-                              setSlotFilter("");
-                              setBookingsPage(0);
-                            }}
+                            onChange={(e) => setTourFilter(e.target.value)}
                           >
                             <option value="">Tutti i tour</option>
                             {data.tours.map((t) => (
@@ -1471,40 +1577,6 @@ export function AdminWorkspace() {
                                 {t.title}
                               </option>
                             ))}
-                          </select>
-                        </label>
-                        <Field
-                          label="Data"
-                          value={dateFilter}
-                          onChange={(v) => {
-                            setDateFilter(v);
-                            setFromDate("");
-                            setToDate("");
-                            setBookingsPage(0);
-                          }}
-                          type="date"
-                        />
-                        <label>
-                          Partenza
-                          <select
-                            className="text-input"
-                            value={slotFilter}
-                            onChange={(e) => {
-                              setSlotFilter(e.target.value);
-                              setBookingsPage(0);
-                            }}
-                          >
-                            <option value="">Tutti gli orari</option>
-                            {data.tours
-                              .filter(
-                                (t) => !tourFilter || t.slug === tourFilter,
-                              )
-                              .flatMap((t) => t.slots)
-                              .map((s) => (
-                                <option value={s.id} key={s.id}>
-                                  {time(s.startsAt)}
-                                </option>
-                              ))}
                           </select>
                         </label>
                         <label>
@@ -1515,7 +1587,6 @@ export function AdminWorkspace() {
                             onChange={(e) => {
                               const value = e.target.value;
                               setAffiliateFilter(value);
-                              setBookingsPage(0);
                               const url = value
                                 ? `/admin/prenotazioni?affiliate=${encodeURIComponent(value)}`
                                 : "/admin/prenotazioni";
@@ -1534,26 +1605,25 @@ export function AdminWorkspace() {
                           Stato pagamento
                           <select className="text-input" value={paymentFilter} onChange={(event) => {
                             setPaymentFilter(event.target.value);
-                            setBookingsPage(0);
                           }}>
                             <option value="">Tutti gli stati</option>
                             {Object.entries(paymentLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                           </select>
                         </label>
+                        <Field label="Dal" type="date" value={fromDate} onChange={setFromDate} />
+                        <Field label="Al" type="date" value={toDate} onChange={setToDate} />
                       </div>
-                      <div className="bookings-date-range flex flex-wrap items-end gap-3 px-5 pb-5">
-                        <Field label="Dal" type="date" value={fromDate} onChange={(value) => { setFromDate(value); setDateFilter(""); setBookingsPage(0); }} />
-                        <Field label="Al" type="date" value={toDate} onChange={(value) => { setToDate(value); setDateFilter(""); setBookingsPage(0); }} />
+                      <div className="bookings-date-range flex flex-wrap items-end gap-2 px-3 pt-2 pb-3">
                         {([[0, "Oggi"], [-1, "Ieri"], [1, "Domani"]] as const).map(([offset, label]) => (
                           <button key={label} type="button" className="button-secondary" onClick={() => selectDatePreset(offset)}>{label}</button>
                         ))}
-                        {(fromDate || toDate) && <button type="button" className="button-secondary" onClick={() => { setFromDate(""); setToDate(""); setBookingsPage(0); }}>Azzera intervallo</button>}
+                        {(fromDate || toDate) && <button type="button" className="button-secondary" onClick={() => { setFromDate(""); setToDate(""); }}>Azzera intervallo</button>}
                         <div className="bookings-date-range-actions">
                           <Link
                             className="button-primary"
                             href="/admin/prenotazioni/nuova"
                           >
-                            <Plus size={17} />
+                            <Plus size={16} />
                             Nuova prenotazione
                           </Link>
                           <a
@@ -1566,42 +1636,7 @@ export function AdminWorkspace() {
                         </div>
                       </div>
                     </details>
-                    {table(bookingsVisible)}
-                    {!adminMobile &&
-                      bookingsSorted.length > BOOKINGS_PAGE_SIZE && (
-                        <div className="admin-pagination">
-                          <button
-                            type="button"
-                            className="button-secondary"
-                            aria-label="Pagina precedente"
-                            disabled={bookingsPageSafe <= 0}
-                            onClick={() =>
-                              setBookingsPage((p) => Math.max(0, p - 1))
-                            }
-                          >
-                            <ChevronLeft size={16} />
-                          </button>
-                          <span>
-                            {bookingsPageSafe + 1} / {bookingsPageCount} ·{" "}
-                            {bookingsSorted.length} prenotazioni
-                          </span>
-                          <button
-                            type="button"
-                            className="button-secondary"
-                            aria-label="Pagina successiva"
-                            disabled={
-                              bookingsPageSafe >= bookingsPageCount - 1
-                            }
-                            onClick={() =>
-                              setBookingsPage((p) =>
-                                Math.min(bookingsPageCount - 1, p + 1),
-                              )
-                            }
-                          >
-                            <ChevronRight size={16} />
-                          </button>
-                        </div>
-                      )}
+                    {table()}
                     <BookingSales bookings={filtered} />
                   </div>
                 ))}
@@ -1626,7 +1661,6 @@ export function AdminWorkspace() {
                           .filter(Boolean),
                       ),
                     ].sort((a, b) => a.localeCompare(b, "it"))}
-                    closedDates={data.closedDates ?? []}
                     busy={busy}
                     save={async (t) => {
                       const result = await mutate("tour", t, "PUT");
@@ -1646,7 +1680,6 @@ export function AdminWorkspace() {
                   key={searchParams.get("tour") || "all"}
                   refresh={load}
                   tours={data.tours.filter((t) => !t.archivedAt)}
-                  closedDates={data.closedDates}
                   notices={data.notices}
                   initialTourId={
                     (() => {
@@ -1660,6 +1693,25 @@ export function AdminWorkspace() {
                   busy={busy}
                   save={async (body) => {
                     const result = await mutate("calendar/operation", body);
+                    if (!result)
+                      throw Error(
+                        "Modifica non salvata: controlla il messaggio del gestionale",
+                      );
+                    return result;
+                  }}
+                  saveClosure={async (body) => {
+                    const result = await mutate("calendar/closure", body);
+                    if (!result)
+                      throw Error(
+                        "Modifica non salvata: controlla il messaggio del gestionale",
+                      );
+                    return result;
+                  }}
+                  saveAnnual={async (body) => {
+                    const result = await mutate(
+                      "calendar/annual-closure",
+                      body,
+                    );
                     if (!result)
                       throw Error(
                         "Modifica non salvata: controlla il messaggio del gestionale",
@@ -1696,6 +1748,7 @@ export function AdminWorkspace() {
                 <LastMinuteEditor
                   key={`lm-${JSON.stringify(data.settings)}`}
                   settings={data.settings}
+                  tours={data.tours}
                   busy={busy}
                   save={(s) => mutate("settings", s, "PUT")}
                 />
@@ -2815,7 +2868,6 @@ function TourEditor({
   availableTours,
   categories,
   defaults,
-  closedDates = [],
   busy,
   save,
 }: {
@@ -2823,7 +2875,6 @@ function TourEditor({
   availableTours: CatalogTour[];
   defaults: Settings;
   categories: string[];
-  closedDates?: string[];
   busy: boolean;
   save: (t: CatalogTour) => Promise<unknown>;
 }) {
@@ -2848,16 +2899,20 @@ function TourEditor({
       invalid.reportValidity();
       return;
     }
+    const nonCloseRulesChanged = !jsonEqual(
+      (t.calendarRules ?? []).filter((r) => r.action !== "close"),
+      (tour.calendarRules ?? []).filter((r) => r.action !== "close"),
+    );
     void save({
       ...t,
-      calendarRules: tour.calendarRules,
-      closures: !jsonEqual(t.calendarRules ?? [], tour.calendarRules ?? [])
-        ? tour.closures
-        : t.closures,
-      slots: (!jsonEqual(t.calendarRules ?? [], tour.calendarRules ?? [])
-        ? tour.slots
-        : t.slots
-      ).map((s) => ({
+      calendarRules: nonCloseRulesChanged
+        ? [
+            ...(tour.calendarRules ?? []).filter((r) => r.action !== "close"),
+            ...(t.calendarRules ?? []).filter((r) => r.action === "close"),
+          ]
+        : t.calendarRules,
+      closures: t.closures,
+      slots: (nonCloseRulesChanged ? tour.slots : t.slots).map((s) => ({
         ...s,
         startsAt: new Date(s.startsAt).toISOString(),
         endsAt: new Date(s.endsAt).toISOString(),
@@ -3083,11 +3138,7 @@ function TourEditor({
             data-tour-panel="operations"
             hidden={tab !== "operations"}
           >
-            <TourOperationsEditor
-              tour={t}
-              change={set}
-              closedDates={closedDates}
-            />
+            <TourOperationsEditor tour={t} change={set} />
           </div>
           {/* <div
             className="tour-admin-pane"
@@ -3223,20 +3274,39 @@ function SettingsEditor({
 }
 function LastMinuteEditor({
   settings,
+  tours,
   busy,
   save,
 }: {
   settings: Settings;
+  tours: CatalogTour[];
   busy: boolean;
   save: (s: Settings) => Promise<unknown>;
 }) {
   const [s, setS] = useState(settings);
+  const eligibleTours = useMemo(
+    () =>
+      tours
+        .filter((tour) => !tour.archivedAt && !isFreeTour(tour))
+        .slice()
+        .sort(tourCodeSort),
+    [tours],
+  );
+  const eligibleIds = useMemo(
+    () => eligibleTours.map((tour) => tour.id),
+    [eligibleTours],
+  );
+  const allSelected = s.lastMinuteTourIds.length === 0;
+  const selectedCount = allSelected
+    ? eligibleIds.length
+    : s.lastMinuteTourIds.filter((id) => eligibleIds.includes(id)).length;
   return (
     <form
       className="card grid gap-6 p-6"
       onKeyDown={blockEnterSubmit}
       onSubmit={(e) => {
         e.preventDefault();
+        if (!allSelected && selectedCount === 0) return;
         save(s);
       }}
     >
@@ -3256,6 +3326,66 @@ function LastMinuteEditor({
         />
         Attiva tariffa last-minute
       </label>
+      <fieldset className="calendar-program-tours">
+        <legend>
+          Tour coinvolti ·{" "}
+          {allSelected
+            ? "tutti"
+            : selectedCount === 1
+              ? "1 selezionato"
+              : `${selectedCount} selezionati`}
+        </legend>
+        <div className="calendar-program-tour-list">
+          <label>
+            <input
+              type="checkbox"
+              checked={allSelected}
+              onChange={(e) =>
+                setS((p) => ({
+                  ...p,
+                  lastMinuteTourIds: e.target.checked ? [] : eligibleIds,
+                }))
+              }
+            />
+            <span>Tutti i tour</span>
+          </label>
+          {eligibleTours.map((tour) => {
+            const checked =
+              allSelected || s.lastMinuteTourIds.includes(tour.id);
+            return (
+              <label key={tour.id}>
+                <input
+                  type="checkbox"
+                  checked={checked}
+                  onChange={(e) =>
+                    setS((p) => {
+                      const current = p.lastMinuteTourIds.length
+                        ? p.lastMinuteTourIds.filter((id) =>
+                            eligibleIds.includes(id),
+                          )
+                        : eligibleIds;
+                      const next = e.target.checked
+                        ? [...new Set([...current, tour.id])]
+                        : current.filter((id) => id !== tour.id);
+                      return {
+                        ...p,
+                        lastMinuteTourIds:
+                          next.length === eligibleIds.length ? [] : next,
+                      };
+                    })
+                  }
+                />
+                <span title={tour.title}>{tourFilterLabel(tour)}</span>
+              </label>
+            );
+          })}
+        </div>
+        {!allSelected && selectedCount === 0 && (
+          <p className="calendar-program-hint">
+            Seleziona almeno un tour oppure “Tutti i tour”.
+          </p>
+        )}
+      </fieldset>
       <div className="form-grid">
         <Field
           label="Finestra last-minute (ore prima della partenza)"
@@ -3276,7 +3406,11 @@ function LastMinuteEditor({
           }
         />
       </div>
-      <button type="submit" className="button-primary" disabled={busy}>
+      <button
+        type="submit"
+        className="button-primary"
+        disabled={busy || (!allSelected && selectedCount === 0)}
+      >
         Salva last-minute
       </button>
     </form>

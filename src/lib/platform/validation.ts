@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { sanitizeRichText } from "../rich-text";
+import { sanitizeClosureTimes } from "./calendar-times";
 const canonicalPathSchema = z
   .string()
   .max(500)
@@ -178,6 +179,7 @@ export const settingsSchema = z.object({
   lastMinuteEnabled: z.boolean(),
   lastMinuteHours: z.number().min(1).max(168),
   lastMinuteDiscountPercent: z.number().min(0).max(100),
+  lastMinuteTourIds: z.array(z.string().min(1).max(200)).max(200).default([]),
 });
 export const tourImageUrlSchema = z.string().refine((v) => {
   if (/^\/api\/media\/[-a-f0-9]{36}\.webp$/.test(v)) return true;
@@ -423,12 +425,64 @@ export const tourSchema = z.object({
   isFreeTour: z.boolean().optional(),
   closures: z
     .array(
-      z.object({
-        date: localDateSchema,
-        times: z.array(z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/)).max(10),
-      }),
+      z
+        .object({
+          id: z.string().min(1).max(80).optional(),
+          date: localDateSchema,
+          toDate: localDateSchema.optional(),
+          weekdays: z
+            .array(z.number().int().min(0).max(6))
+            .min(1)
+            .max(7)
+            .optional(),
+          times: z
+            .array(z.string().max(20))
+            .max(20)
+            .transform((values) => sanitizeClosureTimes(values)),
+        })
+        .refine(
+          (v) => !v.toDate || v.date <= v.toDate,
+          "La fine precede l’inizio",
+        ),
     )
     .max(500)
+    .optional(),
+  annualClosures: z
+    .array(
+      z
+        .object({
+          id: z.string().min(1).max(80),
+          month: z.number().int().min(1).max(12),
+          day: z.number().int().min(1).max(31),
+          toMonth: z.number().int().min(1).max(12).optional(),
+          toDay: z.number().int().min(1).max(31).optional(),
+          weekdays: z
+            .array(z.number().int().min(0).max(6))
+            .min(1)
+            .max(7)
+            .optional(),
+          times: z
+            .array(z.string().max(20))
+            .max(20)
+            .transform((values) => sanitizeClosureTimes(values)),
+          fromYear: z.number().int().min(2020).max(2100),
+          untilYear: z.number().int().min(2020).max(2100).nullable().optional(),
+        })
+        .refine(
+          (v) => v.untilYear == null || v.untilYear >= v.fromYear,
+          "L’anno finale precede l’inizio",
+        )
+        .refine((v) => {
+          const days = [0, 31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+          const startOk = v.day <= (days[v.month] ?? 0);
+          const endOk =
+            v.toMonth === undefined ||
+            v.toDay === undefined ||
+            v.toDay <= (days[v.toMonth] ?? 0);
+          return startOk && endOk && (v.toMonth === undefined) === (v.toDay === undefined);
+        }, "Giorno non valido per il mese"),
+    )
+    .max(200)
     .optional(),
   walkingLabel: z.string().trim().min(1).max(80).optional(),
   refundBands: z.object({ fullHours: z.number().int().min(0).max(8760), halfHours: z.number().int().min(0).max(8760), zeroHours: z.number().int().min(0).max(8760) }).refine(({ fullHours, halfHours, zeroHours }) => fullHours > halfHours && halfHours > zeroHours, "Le soglie devono essere in ordine decrescente").optional(),
@@ -466,6 +520,9 @@ export const tourSchema = z.object({
   rating: z.number().min(0).max(5),
   reviewCount: z.number().int().min(0),
   language: text(),
+  includeLabel: z.string().max(160).optional(),
+  tourNotes: z.string().max(4000).optional(),
+  showTourNotes: z.boolean().optional(),
   seoTitle: z.string().max(200).optional(),
   seoDescription: z.string().max(500).optional(),
   seoKeywords: z.array(z.string()).optional(),

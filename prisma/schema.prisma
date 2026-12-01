@@ -58,6 +58,9 @@ model Tour {
   infantPriceCents Int
   maxGuests       Int
   language        String       @default("Italiano")
+  includeLabel    String       @default("")
+  tourNotes       String       @default("")
+  showTourNotes   Boolean      @default(false)
   status          TourStatus   @default(PUBLISHED)
   seoTitle        String
   seoDescription  String

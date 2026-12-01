@@ -12,34 +12,35 @@ export default async function Page() {
   const c = await publicSiteContent();
   const editorial = await publicPage("blog");
   return (
-    <section className={`${ui.page} ${ui.blog} section`}>
-      <BlogHashRedirect />
-      <div className={`container-page ${ui.blogInner}`}>
-        <p
-          {...siteInlineEdit("home.galleryEyebrow")}
-          className={`${ui.eyebrow} uppercase-tag text-primary`}
-        >
-          <SiteInlineText content={c} path="home.galleryEyebrow">{c.home.galleryEyebrow}</SiteInlineText>
-        </p>
-        <h1
-          {...siteInlineEdit("home.galleryTitle")}
-          className={`display-xl ${ui.blogTitle}`}
-        >
-          <SiteInlineText content={c} path="home.galleryTitle">{c.home.galleryTitle}</SiteInlineText>
-        </h1>
-        <SiteRichText content={c} path="home.galleryBody" text={c.home.galleryBody} className={`body-md ${ui.blogLead}`} />
-        <div className={ui.blogList}>
-          <BlogGuideList
-            items={c.gallery.filter((item) => item.channel !== "useful")}
-            layout="list"
-          />
+    <>
+      <section className={`${ui.page} ${ui.blog} section`}>
+        <BlogHashRedirect />
+        <div className={`container-page ${ui.blogInner}`}>
+          <p
+            {...siteInlineEdit("home.galleryEyebrow")}
+            className={`${ui.eyebrow} uppercase-tag text-primary`}
+          >
+            <SiteInlineText content={c} path="home.galleryEyebrow">{c.home.galleryEyebrow}</SiteInlineText>
+          </p>
+          <h1
+            {...siteInlineEdit("home.galleryTitle")}
+            className={`display-xl ${ui.blogTitle}`}
+          >
+            <SiteInlineText content={c} path="home.galleryTitle">{c.home.galleryTitle}</SiteInlineText>
+          </h1>
+          <SiteRichText content={c} path="home.galleryBody" text={c.home.galleryBody} className={`body-md ${ui.blogLead}`} />
+          <div className={ui.blogList}>
+            <BlogGuideList
+              items={c.gallery.filter((item) => item.channel !== "useful")}
+            />
+          </div>
         </div>
-        <SectionBlocks
-          binding={{ scope: "page", key: "blog", path: ["contentBlocks"] }}
-          blocks={editorial?.contentBlocks}
-        />
-      </div>
-    </section>
+      </section>
+      <SectionBlocks
+        binding={{ scope: "page", key: "blog", path: ["contentBlocks"] }}
+        blocks={editorial?.contentBlocks}
+      />
+    </>
   );
 }
 

@@ -6,7 +6,7 @@ import { hasInlineFormatting, paintPreviewText, previewInlineValue, removedField
 import { richHasText } from "@/lib/rich-text";
 import { AdminNotice } from "./AdminNotice";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { X } from "lucide-react";
+import { Search, X } from "lucide-react";
 import Link from "next/link";
 import { createPortal } from "react-dom";
 import { observePreviewMounts } from "./CmsPreviewMount";
@@ -364,6 +364,9 @@ export function VisualContentEditor({
     ? Math.min(1, availableWidth / viewportWidth)
     : 1;
   const [readySource, setReadySource] = useState("");
+  const [findQuery, setFindQuery] = useState("");
+  const [findNotice, setFindNotice] = useState("");
+  const findCursor = useRef(0);
   const connected = useRef<Document | null>(null);
   const frame = useRef<HTMLIFrameElement>(null),
     dialog = useRef<HTMLDialogElement>(null),
@@ -371,6 +374,62 @@ export function VisualContentEditor({
     source = useRef({ content, pages, partners }),
     cleanup = useRef<() => void>(() => {});
   const dirty = Object.keys(patches).length;
+  function clearFindHits(doc: Document | null | undefined) {
+    doc?.querySelectorAll<HTMLElement>("[data-cms-find-hit]").forEach((node) => {
+      node.removeAttribute("data-cms-find-hit");
+    });
+  }
+  function collectFindMatches(doc: Document, query: string) {
+    const needle = query.trim().toLowerCase();
+    if (!needle || !doc.body) return [] as HTMLElement[];
+    const hits: HTMLElement[] = [];
+    const seen = new Set<HTMLElement>();
+    const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT);
+    let node: Node | null;
+    while ((node = walker.nextNode())) {
+      if (!node.textContent?.toLowerCase().includes(needle)) continue;
+      const parent = node.parentElement;
+      if (!parent || parent.closest("script,style,noscript")) continue;
+      const target =
+        parent.closest<HTMLElement>("[data-cms]") ||
+        parent.closest<HTMLElement>("h1,h2,h3,h4,h5,h6,p,li,a,button,label,span,figcaption,td,th") ||
+        parent;
+      if (seen.has(target)) continue;
+      seen.add(target);
+      hits.push(target);
+    }
+    return hits;
+  }
+  function findInPreview(query = findQuery) {
+    const doc = frame.current?.contentDocument;
+    clearFindHits(doc);
+    const needle = query.trim();
+    if (!doc || !needle) {
+      findCursor.current = 0;
+      setFindNotice("");
+      return;
+    }
+    if (readySource !== iframeSource) {
+      setFindNotice("Attendi il caricamento della pagina.");
+      return;
+    }
+    const hits = collectFindMatches(doc, needle);
+    if (!hits.length) {
+      findCursor.current = 0;
+      setFindNotice("Nessun risultato nella pagina.");
+      return;
+    }
+    const index = findCursor.current % hits.length;
+    const target = hits[index]!;
+    findCursor.current = index + 1;
+    target.setAttribute("data-cms-find-hit", "");
+    target.scrollIntoView({ behavior: "smooth", block: "center", inline: "nearest" });
+    setFindNotice(
+      hits.length === 1
+        ? "1 risultato"
+        : `${index + 1} di ${hits.length} · Invio per il successivo`,
+    );
+  }
   useLayoutEffect(() => {
     if (!dirty && !busy) source.current = { content, pages, partners };
   }, [content, pages, partners, dirty, busy]);
@@ -567,7 +626,7 @@ export function VisualContentEditor({
     doc.body.setAttribute("data-cms-editor", "");
     const style = doc.createElement("style");
     style.textContent = removedFieldCss +
-      '[data-cms]{transition:outline-color .15s}[data-cms]:hover{outline:2px dashed #0b83a6;outline-offset:4px;cursor:text}[data-cms-kind="image"]:hover{cursor:pointer}[data-cms-kind="text"]:empty,[data-cms-kind="inline"]:empty,[data-cms-kind="html"]:empty{display:inline-block;min-width:30px;min-height:20px;outline:1px dashed #0b83a6}.consent-banner,.consent-settings{display:none!important}';
+      '[data-cms]{transition:outline-color .15s}[data-cms]:hover{outline:2px dashed #0b83a6;outline-offset:4px;cursor:text}[data-cms-kind="image"]:hover{cursor:pointer}[data-cms-kind="text"]:empty,[data-cms-kind="inline"]:empty,[data-cms-kind="html"]:empty{display:inline-block;min-width:30px;min-height:20px;outline:1px dashed #0b83a6}[data-cms-find-hit]{outline:3px solid #e85a31!important;outline-offset:4px;scroll-margin:80px}.consent-banner,.consent-settings{display:none!important}';
     doc.head.appendChild(style);
     const dbl = (event: MouseEvent) => {
       const element = event.target as Element;
@@ -869,7 +928,13 @@ export function VisualContentEditor({
             value={destination.href}
             onChange={(e) => {
               const d = destinations.find((d) => d.href === e.target.value);
-              if (d) setDestination(d);
+              if (d) {
+                clearFindHits(frame.current?.contentDocument);
+                findCursor.current = 0;
+                setFindQuery("");
+                setFindNotice("");
+                setDestination(d);
+              }
             }}
           >
             {[...new Set(destinations.map((d) => d.group || "Pagine"))].map(
@@ -887,6 +952,37 @@ export function VisualContentEditor({
             )}
           </select>
         </label>
+        <form
+          className={css.find}
+          onSubmit={(event) => {
+            event.preventDefault();
+            findInPreview(findQuery);
+          }}
+        >
+          <div className={css.findMeta} aria-live="polite">
+            <Search aria-hidden size={15} strokeWidth={2.2} />
+            {findNotice ? <span className={css.findNotice}>{findNotice}</span> : null}
+          </div>
+          <label className={css.findField}>
+            <span className="sr-only">Cerca nel preview</span>
+            <input
+              className="text-input"
+              type="search"
+              value={findQuery}
+              placeholder="Cerca nel preview…"
+              disabled={busy || readySource !== iframeSource}
+              aria-label="Cerca testo nel preview"
+              onChange={(event) => {
+                findCursor.current = 0;
+                setFindQuery(event.target.value);
+                if (!event.target.value.trim()) {
+                  clearFindHits(frame.current?.contentDocument);
+                  setFindNotice("");
+                }
+              }}
+            />
+          </label>
+        </form>
         <div className={css.devices}>
           <button
             type="button"

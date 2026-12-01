@@ -65,6 +65,27 @@ export type CalendarRule = {
   actor?: string;
   at?: string;
 };
+/** Chiusura una tantum su data singola o intervallo (Dal–Al). */
+export type TourClosure = {
+  id?: string;
+  date: string;
+  toDate?: string;
+  weekdays?: number[];
+  times: string[];
+};
+/** Chiusura ricorrente ogni anno su data singola o intervallo (es. 25/12 o 24/12–26/12). */
+export type AnnualClosure = {
+  id: string;
+  month: number;
+  day: number;
+  toMonth?: number;
+  toDay?: number;
+  weekdays?: number[];
+  times: string[];
+  fromYear: number;
+  /** Ultimo anno incluso. `null` = per sempre. */
+  untilYear?: number | null;
+};
 export type SeasonalOffer = {
   id: string;
   from: string;
@@ -173,7 +194,8 @@ export type Tour = {
   childMinAge?: number;
   maxGuests: number;
   isFreeTour?: boolean;
-  closures?: { date: string; times: string[] }[];
+  closures?: TourClosure[];
+  annualClosures?: AnnualClosure[];
   walkingLabel?: string;
   cancellationHours?: number;
   refundBands?: { fullHours: number; halfHours: number; zeroHours: number };
@@ -198,6 +220,12 @@ export type Tour = {
   rating: number;
   reviewCount: number;
   language: string;
+  /** Testo libero in scheda dopo “Include:”. Vuoto = fallback dalla lingua. */
+  includeLabel?: string;
+  /** Nota tour usata in email come `{note_tour}`. */
+  tourNotes?: string;
+  /** Se true, mostra la sezione “Note tour” nella pagina pubblica. */
+  showTourNotes?: boolean;
   bookingCode?: string;
   weeklySchedules?: Array<{ from: string; to: string; weekdays: number[]; times: string[]; capacity: number }>;
   /** Sigla operativa (FT, CM, …). Vuota = dedotta da titolo e slug. */

@@ -1,7 +1,19 @@
 import { randomUUID } from "node:crypto";
-import type { CalendarRule } from "../types";
+import type { AnnualClosure, CalendarRule, TourClosure } from "../types";
 import type { CatalogTour, PlatformState } from "./model";
-import { generateScheduledSlots, weeklySchedules, baseScheduleCapacity } from "./scheduling";
+import {
+  describeAnnualClosure,
+  describeOneOffClosure,
+  isValidMonthDay,
+  matchesAnnualClosure,
+  matchesOneOffClosure,
+} from "./annual-closures";
+import {
+  generateScheduledSlots,
+  reconcileRemovedClosures,
+  weeklySchedules,
+  baseScheduleCapacity,
+} from "./scheduling";
 import { pragueInstant, pragueLocal } from "./time";
 import { HttpError } from "./security";
 import { applyCalendarRule } from "./calendar-rules";
@@ -93,32 +105,6 @@ export function calendarOperation(
   const warnings: string[] = [];
   const low: string[] = [];
   const bookedSlots = new Set(s.bookings.map((booking) => booking.slotId));
-  if (op.action === "open") {
-    const legacyDates = (s.closedDates ?? []).filter(
-      (date) =>
-        date >= op.from &&
-        date <= op.to &&
-        op.weekdays.includes(new Date(`${date}T12:00:00Z`).getUTCDay()),
-    );
-    for (const date of legacyDates)
-      for (const tour of s.tours) {
-        const legacy: CalendarRule = {
-          id: randomUUID(),
-          from: date,
-          to: date,
-          weekdays: [1, 2, 3, 4, 5, 6, 0],
-          times: [],
-          action: "close",
-          actor,
-          at: new Date().toISOString(),
-        };
-        tour.calendarRules = [...(tour.calendarRules ?? []), legacy];
-        applyCalendarRule(tour, legacy);
-      }
-    s.closedDates = (s.closedDates ?? []).filter(
-      (date) => !legacyDates.includes(date),
-    );
-  }
   for (const tour of targets as CatalogTour[]) {
     const previous = op.ruleId
       ? tour.calendarRules?.find((rule) => rule.id === op.ruleId)
@@ -240,4 +226,224 @@ export function calendarOperation(
   }
   noteLowSeats(s, low.slice(0, 20));
   return { warnings };
+}
+
+export function applyAnnualClosures(
+  s: PlatformState,
+  op: {
+    tourIds: string[];
+    month: number;
+    day: number;
+    toMonth?: number;
+    toDay?: number;
+    weekdays?: number[];
+    times: string[];
+    fromYear: number;
+    untilYear?: number | null;
+  },
+) {
+  if (!isValidMonthDay(op.month, op.day))
+    throw new HttpError(400, "Giorno non valido per il mese");
+  if (
+    (op.toMonth !== undefined || op.toDay !== undefined) &&
+    (!op.toMonth || !op.toDay || !isValidMonthDay(op.toMonth, op.toDay))
+  )
+    throw new HttpError(400, "Giorno finale non valido");
+  if (op.untilYear != null && op.untilYear < op.fromYear)
+    throw new HttpError(400, "L’anno finale precede l’inizio");
+  if (!op.tourIds.length) throw new HttpError(400, "Seleziona almeno un tour");
+  const targets = op.tourIds.map((id) => s.tours.find((t) => t.id === id));
+  if (targets.some((t) => !t)) throw new HttpError(404, "Tour non trovato");
+  const warnings: string[] = [];
+  const sample: AnnualClosure = {
+    id: randomUUID(),
+    month: op.month,
+    day: op.day,
+    ...(op.toMonth !== undefined &&
+    op.toDay !== undefined &&
+    (op.toMonth !== op.month || op.toDay !== op.day)
+      ? { toMonth: op.toMonth, toDay: op.toDay }
+      : {}),
+    ...(op.weekdays && op.weekdays.length < 7
+      ? { weekdays: [...new Set(op.weekdays)] }
+      : {}),
+    times: op.times,
+    fromYear: op.fromYear,
+    untilYear: op.untilYear ?? null,
+  };
+  for (const tour of targets as CatalogTour[]) {
+    const existing = tour.annualClosures ?? [];
+    if (existing.length >= 200)
+      throw new HttpError(409, "Limite chiusure annuali raggiunto");
+    const closure: AnnualClosure = { ...sample, id: randomUUID() };
+    const duplicate = existing.find(
+      (row) =>
+        row.month === closure.month &&
+        row.day === closure.day &&
+        (row.toMonth ?? row.month) === (closure.toMonth ?? closure.month) &&
+        (row.toDay ?? row.day) === (closure.toDay ?? closure.day) &&
+        (row.weekdays ?? []).join(",") === (closure.weekdays ?? []).join(",") &&
+        row.fromYear === closure.fromYear &&
+        (row.untilYear ?? null) === (closure.untilYear ?? null) &&
+        row.times.join(",") === closure.times.join(","),
+    );
+    if (duplicate) {
+      warnings.push(
+        `${tour.title}: chiusura ${describeAnnualClosure(closure)} già presente`,
+      );
+      continue;
+    }
+    tour.calendarRules = (tour.calendarRules ?? []).filter((rule) => {
+      if (rule.action !== "open" || rule.from !== rule.to) return true;
+      return !matchesAnnualClosure(
+        closure,
+        rule.from,
+        rule.times.length === 1 ? rule.times[0] : undefined,
+      );
+    });
+    tour.annualClosures = [...existing, closure];
+    generateScheduledSlots(tour);
+    for (const slot of tour.slots) {
+      const local = pragueLocal(slot.startsAt);
+      const date = local.slice(0, 10);
+      const time = local.slice(11, 16);
+      if (!matchesAnnualClosure(closure, date, time)) continue;
+      if (slot.closed && slot.reserved > 0)
+        warnings.push(
+          `${tour.title} ${date} ${time}: chiusura con ${slot.reserved} posti prenotati, che restano invariati.`,
+        );
+    }
+  }
+  return {
+    warnings,
+    label: describeAnnualClosure(sample),
+  };
+}
+
+export function applyOneOffClosures(
+  s: PlatformState,
+  op: {
+    tourIds: string[];
+    from: string;
+    to: string;
+    dates?: string[];
+    weekdays?: number[];
+    times: string[];
+  },
+  actor = "staff",
+) {
+  if (!op.tourIds.length) throw new HttpError(400, "Seleziona almeno un tour");
+  const targets = op.tourIds.map((id) => s.tours.find((t) => t.id === id));
+  if (targets.some((t) => !t)) throw new HttpError(404, "Tour non trovato");
+  const warnings: string[] = [];
+  const entries: Omit<TourClosure, "id">[] = op.dates?.length
+    ? [...new Set(op.dates)].sort().map((date) => ({
+        date,
+        times: op.times,
+      }))
+    : [
+        {
+          date: op.from,
+          ...(op.to !== op.from ? { toDate: op.to } : {}),
+          ...(op.weekdays && op.weekdays.length < 7 && op.to !== op.from
+            ? { weekdays: [...new Set(op.weekdays)] }
+            : {}),
+          times: op.times,
+        },
+      ];
+
+  for (const tour of targets as CatalogTour[]) {
+    const existing = tour.closures ?? [];
+    if (existing.length + entries.length > 500)
+      throw new HttpError(409, "Limite chiusure raggiunto");
+    const added: TourClosure[] = [];
+    for (const entry of entries) {
+      const closure: TourClosure = { ...entry, id: randomUUID() };
+      const duplicate = existing.some(
+        (row) =>
+          row.date === closure.date &&
+          (row.toDate ?? row.date) === (closure.toDate ?? closure.date) &&
+          (row.weekdays ?? []).join(",") === (closure.weekdays ?? []).join(",") &&
+          row.times.join(",") === closure.times.join(","),
+      );
+      if (!duplicate) added.push(closure);
+      tour.calendarRules = (tour.calendarRules ?? []).flatMap((rule) =>
+        rule.action === "open"
+          ? subtractRule(tour, rule, {
+              tourIds: [tour.id],
+              from: closure.date,
+              to: closure.toDate ?? closure.date,
+              weekdays: closure.weekdays ?? [0, 1, 2, 3, 4, 5, 6],
+              times: closure.times,
+              action: "close",
+            })
+          : [rule],
+      );
+    }
+    if (!added.length) continue;
+    tour.closures = [...existing, ...added];
+    generateScheduledSlots(tour);
+    tour.calendarLog = [
+      {
+        at: new Date().toISOString(),
+        actor,
+        from: entries[0]!.date,
+        to: entries[entries.length - 1]!.toDate ?? entries[entries.length - 1]!.date,
+      },
+      ...(tour.calendarLog ?? []),
+    ].slice(0, 40);
+    for (const slot of tour.slots) {
+      const local = pragueLocal(slot.startsAt);
+      const date = local.slice(0, 10);
+      const time = local.slice(11, 16);
+      if (!added.some((c) => matchesOneOffClosure(c, date, time))) continue;
+      if (slot.closed && slot.reserved > 0)
+        warnings.push(
+          `${tour.title} ${date} ${time}: chiusura con ${slot.reserved} posti prenotati, che restano invariati.`,
+        );
+    }
+  }
+  return {
+    warnings,
+    label:
+      entries.length === 1
+        ? describeOneOffClosure(entries[0]!)
+        : `${entries.length} date chiuse`,
+  };
+}
+
+export function removeTourClosures(
+  s: PlatformState,
+  targets: {
+    tourId: string;
+    source: "closure" | "annual" | "rule";
+    sourceId: string;
+  }[],
+  actor = "staff",
+) {
+  for (const item of targets) {
+    const tour = s.tours.find((t) => t.id === item.tourId);
+    if (!tour) continue;
+    const before = structuredClone(tour);
+    if (item.source === "annual") {
+      tour.annualClosures = (tour.annualClosures ?? []).filter(
+        (c) => c.id !== item.sourceId,
+      );
+    } else if (item.source === "rule") {
+      tour.calendarRules = (tour.calendarRules ?? []).filter(
+        (r) => !(r.id === item.sourceId && r.action === "close"),
+      );
+    } else {
+      tour.closures = (tour.closures ?? []).filter((c, index) =>
+        c.id ? c.id !== item.sourceId : String(index) !== item.sourceId,
+      );
+    }
+    reconcileRemovedClosures(before, tour);
+    generateScheduledSlots(tour);
+    const today = pragueLocal(new Date().toISOString()).slice(0, 10);
+    tour.calendarLog = [
+      { at: new Date().toISOString(), actor, from: today, to: today },
+      ...(tour.calendarLog ?? []),
+    ].slice(0, 40);
+  }
 }

@@ -5,7 +5,14 @@
 import { VisualContentEditor } from "./VisualContentEditor";
 import { sampleParagraph, samplePhotos } from "@/lib/content-placeholders";
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { createPortal } from "react-dom";
 import {
   ArrowUpRight,
   ChevronDown,
@@ -24,6 +31,12 @@ import {
 } from "./AdminRecords";
 
 type Article = SiteContent["gallery"][number];
+type ArticleChannel = "blog" | "useful";
+
+const CHANNEL_OPTIONS: { value: ArticleChannel; label: string }[] = [
+  { value: "blog", label: "Blog" },
+  { value: "useful", label: "Informazioni utili" },
+];
 
 function sampleBlock(type: BlogBlock["type"]): BlogBlock {
   const text = { heading: "Lorem ipsum", text: sampleParagraph };
@@ -106,8 +119,116 @@ function TextField({
 
 */
 
+function normalizeChannel(channel?: Article["channel"]): ArticleChannel {
+  return channel === "useful" ? "useful" : "blog";
+}
+
 function channelLabel(channel?: Article["channel"]) {
-  return channel === "useful" ? "Informazioni utili" : "Blog";
+  return CHANNEL_OPTIONS.find((opt) => opt.value === normalizeChannel(channel))
+    ?.label || "Blog";
+}
+
+function ChannelMenu({
+  value,
+  busy,
+  onPick,
+}: {
+  value?: Article["channel"];
+  busy: boolean;
+  onPick: (channel: ArticleChannel) => void;
+}) {
+  const current = normalizeChannel(value);
+  const [open, setOpen] = useState(false);
+  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    if (!open || !triggerRef.current) return;
+    const place = () => {
+      const r = triggerRef.current!.getBoundingClientRect();
+      const width = Math.max(200, r.width);
+      const left = Math.min(
+        Math.max(8, r.left),
+        window.innerWidth - width - 8,
+      );
+      setPos({ top: r.bottom + 6, left });
+    };
+    place();
+    window.addEventListener("resize", place);
+    window.addEventListener("scroll", place, true);
+    return () => {
+      window.removeEventListener("resize", place);
+      window.removeEventListener("scroll", place, true);
+    };
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent) => {
+      const t = e.target as Node;
+      if (rootRef.current?.contains(t) || panelRef.current?.contains(t)) return;
+      setOpen(false);
+    };
+    document.addEventListener("mousedown", close);
+    return () => document.removeEventListener("mousedown", close);
+  }, [open]);
+
+  return (
+    <div
+      className={`tour-category-menu${open ? " is-open" : ""}`}
+      ref={rootRef}
+      onClick={(e) => e.stopPropagation()}
+    >
+      <button
+        type="button"
+        ref={triggerRef}
+        className="tour-category-trigger"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-label={`Elenco: ${channelLabel(current)}`}
+        disabled={busy}
+        onClick={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          if (!busy) setOpen((v) => !v);
+        }}
+      >
+        <span>{channelLabel(current)}</span>
+        <ChevronDown size={14} className="tour-category-caret" aria-hidden />
+      </button>
+      {open &&
+        pos &&
+        createPortal(
+          <div
+            ref={panelRef}
+            className="tour-category-panel"
+            role="listbox"
+            style={{ top: pos.top, left: pos.left }}
+          >
+            {CHANNEL_OPTIONS.map((opt) => (
+              <button
+                type="button"
+                key={opt.value}
+                role="option"
+                aria-selected={opt.value === current}
+                className={opt.value === current ? "is-active" : undefined}
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setOpen(false);
+                  if (opt.value !== current) onPick(opt.value);
+                }}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>,
+          document.body,
+        )}
+    </div>
+  );
 }
 
 /* Editor precedente.
@@ -461,7 +582,7 @@ export function BlogArticleEditor({
   onUploading: (uploading: boolean) => void;
   createSignal?: number;
   onCreateHandled?: () => void;
-  publish: () => Promise<unknown>;
+  publish: (gallery?: Article[]) => Promise<unknown>;
 }) {
   const [uploading, setUploading] = useState(false);
   const [search, setSearch] = useState("");
@@ -571,6 +692,16 @@ export function BlogArticleEditor({
     if (editing === index) closeEdit();
   }
 
+  async function changeChannel(index: number, channel: ArticleChannel) {
+    if (normalizeChannel(articles[index]?.channel) === channel) return;
+    const next = articles.map((article, i) =>
+      i === index ? { ...article, channel } : article,
+    );
+    onChange(next);
+    if (editing === index && draft) setDraft({ ...draft, channel });
+    await publish(next);
+  }
+
   const editingTitle = draft?.title?.trim() || "Articolo";
 
   return (
@@ -635,7 +766,12 @@ export function BlogArticleEditor({
                   {open && (
                     <div className={css.inquiryBody}>
                       <p className={css.inquiryMeta}>
-                        {channelLabel(article.channel)} ·{" "}
+                        <ChannelMenu
+                          value={article.channel}
+                          busy={locked}
+                          onPick={(next) => void changeChannel(index, next)}
+                        />
+                        {" · "}
                         {article.blocks?.length ?? 0} blocchi
                       </p>
                       {article.caption && (
@@ -708,7 +844,13 @@ export function BlogArticleEditor({
                     <strong>{article.title || "Nuovo articolo"}</strong>
                     {article.caption && <small>{article.caption}</small>}
                   </td>
-                  <td>{channelLabel(article.channel)}</td>
+                  <td onClick={(e) => e.stopPropagation()}>
+                    <ChannelMenu
+                      value={article.channel}
+                      busy={locked}
+                      onPick={(next) => void changeChannel(index, next)}
+                    />
+                  </td>
                   <td className={css.number}>{article.blocks?.length ?? 0}</td>
                   <td className={css.actions} onClick={(e) => e.stopPropagation()}>
                     <div>
