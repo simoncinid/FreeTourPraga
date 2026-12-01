@@ -480,53 +480,64 @@ export function TourOperationsEditor({
         <header className={css.sectionHead}>
           <h2>Sigla e riepilogo pubblico</h2>
         </header>
-        <div className={css.three}>
-          <label data-tour-setting="code">
-            Sigla calendario
-            <input
-              className="text-input"
-              value={String(t.code ?? "")}
-              maxLength={6}
-              placeholder="FT, CM, PRIV…"
-              onChange={(e) =>
-                change(
-                  "code",
-                  e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""),
-                )
-              }
-            />
-          </label>
-          <label>
-            Giorni operativi
-            <input
-              className="text-input"
-              value={t.operatingDays || ""}
-              disabled={
-                !!schedules.length ||
-                !!t.calendarRules?.length ||
-                !!t.slots.length
-              }
-              onChange={(e) => change("operatingDays", e.target.value)}
-            />
-          </label>
-          <label>
-            Orario mostrato
-            <input
-              className="text-input"
-              value={t.departureTime || ""}
-              disabled={
-                !!schedules.length ||
-                !!t.calendarRules?.length ||
-                !!t.slots.length
-              }
-              onChange={(e) => change("departureTime", e.target.value)}
-            />
-          </label>
-        </div>
-        <p className={css.hint}>
-          Giorni e orario sono modificabili manualmente solo per tour senza
-          partenze; negli altri casi vengono calcolati in automatico.
-        </p>
+        {(() => {
+          const hasDepartures =
+            !!schedules.length ||
+            !!t.calendarRules?.length ||
+            !!t.slots.length;
+          return (
+            <>
+              <div className={css.three}>
+                <label data-tour-setting="code">
+                  Sigla calendario
+                  <input
+                    className="text-input"
+                    value={String(t.code ?? "")}
+                    maxLength={6}
+                    placeholder="FT, CM, PRIV…"
+                    onChange={(e) =>
+                      change(
+                        "code",
+                        e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""),
+                      )
+                    }
+                  />
+                </label>
+                {!hasDepartures && (
+                  <>
+                    <label>
+                      Giorni operativi
+                      <input
+                        className="text-input"
+                        value={t.operatingDays || ""}
+                        onChange={(e) => change("operatingDays", e.target.value)}
+                      />
+                    </label>
+                    <label>
+                      Orario mostrato
+                      <input
+                        className="text-input"
+                        value={t.departureTime || ""}
+                        onChange={(e) => change("departureTime", e.target.value)}
+                      />
+                    </label>
+                  </>
+                )}
+              </div>
+              {hasDepartures ? (
+                <p className={css.hint}>
+                  Giorni operativi e orario sul sito vengono calcolati in
+                  automatico dalle partenze aperte.
+                </p>
+              ) : (
+                <p className={css.hint}>
+                  Questo tour non ha partenze a calendario: puoi indicare
+                  manualmente giorni e orario mostrati sul sito.
+                </p>
+              )}
+            </>
+          );
+        })()}
       </section>
 
       {adding && (
