@@ -279,7 +279,7 @@ export function AdminOverview({
             <p className={css.newBookingsCount}>{todayArrivals.length} prenotazioni inserite oggi</p>
             {todayArrivals.length ? (
               <ul className={css.newBookingsList}>
-                {todayArrivals.slice(0, 6).map((booking) => {
+                {todayArrivals.map((booking) => {
                   const tour = data.tours.find((row) => row.slug === booking.tourSlug);
                   const departure = tour?.slots.find((row) => row.id === booking.slotId);
                   return (

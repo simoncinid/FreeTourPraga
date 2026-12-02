@@ -156,6 +156,7 @@
 .panels {
   display: grid;
   grid-template-columns: minmax(360px, 1fr) minmax(0, 1.25fr);
+  align-items: start;
   gap: 18px;
   flex: 0 0 auto;
   min-height: auto;
@@ -204,11 +205,15 @@
 .requests {
   display: flex;
   flex-direction: column;
+  align-self: start;
+  max-height: min(520px, 62vh);
 }
 .requestList {
-  flex: 1;
+  flex: 0 1 auto;
   min-height: 0;
-  overflow: hidden;
+  max-height: min(360px, 44vh);
+  overflow-y: auto;
+  scrollbar-width: thin;
 }
 .requestRow {
   display: block;
@@ -288,6 +293,7 @@
 .side {
   display: grid;
   grid-template-rows: auto auto auto;
+  align-content: start;
   gap: 16px;
   min-height: 0;
 }
@@ -303,7 +309,10 @@
 }
 .newBookingsList {
   min-height: 0;
-  overflow: auto;
+  max-height: min(180px, 26vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
   padding: 4px 18px 12px;
 }
 .newBookingsList li + li {
