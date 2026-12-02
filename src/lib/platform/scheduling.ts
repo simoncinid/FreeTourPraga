@@ -136,6 +136,12 @@ export function generateScheduledSlots(
   tour.slots.sort((a, b) => a.startsAt.localeCompare(b.startsAt));
 }
 export function publicTour(state: PlatformState, tour: CatalogTour) {
+  // The persisted flag can predate the opening of dates in the admin calendar.
+  // Reconcile at the public boundary too, so catalog reads cannot hide valid dates.
+  reconcileFreeCastleAvailability(
+    tour,
+    pragueLocal(new Date().toISOString()).slice(0, 10),
+  );
   const price = tourHeadlinePrice(tour);
   const visible = { ...tour };
   delete visible.commissionRules;

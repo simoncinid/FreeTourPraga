@@ -21,7 +21,7 @@ import {
 import { checkoutSchema, publicCheckoutSchema, tourSchema } from "../src/lib/platform/validation";
 import { calendarOperation } from "../src/lib/platform/calendar-operations";
 import { bookingsReceivedOn } from "../src/lib/platform/time";
-import { generateScheduledSlots, publicTour, reconcileFreeCastleAvailability } from "../src/lib/platform/scheduling";
+import { generateScheduledSlots, publicTour } from "../src/lib/platform/scheduling";
 let temp: string;
 before(async () => {
   if (process.env.TEST_POSTGRES === "1") {
@@ -127,10 +127,10 @@ test("existing opened Castle free-tour dates clear the legacy review hold on sta
     times: ["10:30"],
     capacity: 25,
   }];
-  reconcileFreeCastleAvailability(tour, "2026-12-02");
-  assert.equal(tour.operationalReviewRequired, false);
   generateScheduledSlots(tour, Date.parse("2026-12-02T12:00:00Z"));
-  assert.ok(publicTour(initialState(), tour).slots.some((slot) => slot.startsAt.startsWith("2027-02-14")));
+  const catalogTour = publicTour(initialState(), tour);
+  assert.equal(catalogTour.operationalReviewRequired, false);
+  assert.ok(catalogTour.slots.some((slot) => slot.startsAt.startsWith("2027-02-14")));
 });
 test("today's overview uses booking receipt date, includes expired rows and ignores departure date", () => {
   const rows = [
