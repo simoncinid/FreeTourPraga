@@ -666,8 +666,10 @@ function refundAmount(booking: Reservation, startsAt: string, settings: Platform
 }
 
 function canCustomerMove(booking: Reservation) {
-  return !booking.presence && (booking.status === "confirmed" ||
-    (booking.status === "pending" && booking.paymentMethod !== "whatsapp"));
+  return (
+    !booking.presence &&
+    ["confirmed", "pending", "awaiting_payment"].includes(booking.status)
+  );
 }
 
 export async function cancelReservation(

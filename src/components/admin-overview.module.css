@@ -287,7 +287,7 @@
 }
 .side {
   display: grid;
-  grid-template-rows: minmax(0, 1fr) auto auto;
+  grid-template-rows: minmax(120px, 0.8fr) minmax(160px, 1fr) minmax(170px, auto);
   gap: 16px;
   min-height: 0;
 }
@@ -475,6 +475,12 @@
   }
   .panels {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .side {
+    grid-template-rows: auto auto auto;
+  }
+  .newBookings {
+    min-height: 200px;
   }
   .requestList {
     min-height: 304px;

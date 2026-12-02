@@ -151,6 +151,39 @@ test("customer self service updates first name, surname, email, phone and depart
   assert.ok((await readState()).jobs.some((job) => job.bookingPnr === booking.pnr && job.key.includes(":Modificata:")));
 });
 
+test("pending WhatsApp bookings on paid tours can move within the customer deadline", async () => {
+  const order = await createOrder(
+    publicCheckoutSchema.parse({
+      items: [{ tourSlug: "castello-praga-mala-strana", slotId: "castle-3", adults: 1 }],
+      name: "Cliente Test",
+      email: "cliente@example.com",
+      phone: "+393331234567",
+      termsAccepted: true,
+    }),
+    randomUUID(),
+  );
+  const booking = (await readState()).bookings.find((item) => item.orderId === order.id)!;
+  assert.equal(booking.status, "pending");
+  assert.equal(booking.paymentMethod, "whatsapp");
+  const proof = bookingManagementProof(booking.id, booking.pnr);
+  const view = await managedBooking(booking.pnr, proof);
+  assert.equal(view.canMove, true);
+  const alternate = view.slots.find((item) => item.id !== booking.slotId)!;
+  await editCustomerBooking(
+    booking.pnr,
+    {
+      firstName: "Cliente",
+      lastName: "Test",
+      email: booking.email,
+      phone: booking.phone,
+      slotId: alternate.id,
+    },
+    "customer-link",
+    proof,
+  );
+  assert.equal((await managedBooking(booking.pnr, proof)).slotId, alternate.id);
+});
+
 test("WhatsApp receipt email contains a durable link to reopen payment options", async () => {
   await transaction((state) => {
     state.settings.emailTemplates.received.text = "Ciao {nome}\n{manageUrl}";

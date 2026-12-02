@@ -1,6 +1,6 @@
 "use client";
 import ui from "./public-ui.module.css";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import type { managedBooking } from "@/lib/platform/booking";
 import { bookingLabels, bookingState } from "@/lib/platform/booking-states";
@@ -26,6 +26,7 @@ export function ManageBooking({ pnr, proof }: { pnr: string; proof: string }) {
     [lastName, setLastName] = useState(""),
     [email, setEmail] = useState(""),
     [phone, setPhone] = useState("");
+  const feedbackRef = useRef<HTMLParagraphElement>(null);
   const selectedDay = booking?.slots.find((item) => item.id === slot)
     ? pragueDay(booking.slots.find((item) => item.id === slot)!.startsAt)
     : "";
@@ -33,6 +34,11 @@ export function ManageBooking({ pnr, proof }: { pnr: string; proof: string }) {
     ? [...new Set(booking.slots.map((item) => pragueDay(item.startsAt)))].sort()
     : [];
   const timesForDay = booking?.slots.filter((item) => pragueDay(item.startsAt) === selectedDay) ?? [];
+  useEffect(() => {
+    if (!message) return;
+    feedbackRef.current?.focus();
+    feedbackRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [message]);
   function applyBooking(data: Booking) {
     setBooking(data);
     setSlot(data.slotId);
@@ -45,6 +51,7 @@ export function ManageBooking({ pnr, proof }: { pnr: string; proof: string }) {
   async function send(action = "view", fields: Record<string, unknown> = {}) {
     setBusy(true);
     setError("");
+    setMessage("");
     try {
       const r = await fetch(`/api/platform/manage/${encodeURIComponent(pnr)}`, {
         method: "POST",
@@ -106,7 +113,7 @@ export function ManageBooking({ pnr, proof }: { pnr: string; proof: string }) {
           </p>
         )}
         {message && (
-          <p role="status" className="card mb-5 p-5">
+          <p ref={feedbackRef} tabIndex={-1} role="status" className="card mb-5 p-5">
             {message}
           </p>
         )}
