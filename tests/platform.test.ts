@@ -96,7 +96,8 @@ test("opening dates restores bookability for the configured Prague Castle free t
   const tour = structuredClone(state.tours[0]);
   tour.id = "free-tour-castello-praga-test";
   tour.slug = "free-tour-castello-praga";
-  tour.isFreeTour = true;
+  delete tour.isFreeTour;
+  tour.basePriceCents = 0;
   tour.operationalReviewRequired = true;
   tour.meetingAddress = "Hradčanské náměstí, Praha";
   tour.weeklySchedules = [];
@@ -116,7 +117,8 @@ test("opening dates restores bookability for the configured Prague Castle free t
 test("existing opened Castle free-tour dates clear the legacy review hold on state hydration", () => {
   const tour = structuredClone(initialState().tours[0]);
   tour.slug = "free-tour-castello-praga";
-  tour.isFreeTour = true;
+  delete tour.isFreeTour;
+  tour.basePriceCents = 0;
   tour.published = true;
   tour.operationalReviewRequired = true;
   tour.meetingAddress = "Hradčanské náměstí, Praha";

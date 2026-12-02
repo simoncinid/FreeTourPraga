@@ -18,6 +18,7 @@ import { pragueInstant, pragueLocal } from "./time";
 import { HttpError } from "./security";
 import { applyCalendarRule } from "./calendar-rules";
 import { noteLowSeats } from "./booking";
+import { isFreeTour } from "../tour-rules";
 
 type Operation = {
   tourIds: string[];
@@ -174,7 +175,7 @@ export function calendarOperation(
       if (
         op.action === "open" &&
         tour.slug === "free-tour-castello-praga" &&
-        tour.isFreeTour &&
+        isFreeTour(tour) &&
         tour.meetingAddress.trim()
       )
         tour.operationalReviewRequired = false;

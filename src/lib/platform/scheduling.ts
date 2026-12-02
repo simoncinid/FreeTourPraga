@@ -14,7 +14,7 @@ export function weeklySchedules(tour: Pick<CatalogTour, "weeklySchedules" | "sch
 export function reconcileFreeCastleAvailability(tour: CatalogTour, today: string) {
   if (
     tour.slug === "free-tour-castello-praga" &&
-    tour.isFreeTour &&
+    tourHeadlinePrice(tour).isFree &&
     tour.published &&
     tour.meetingAddress.trim() &&
     weeklySchedules(tour).some(
