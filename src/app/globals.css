@@ -6002,6 +6002,17 @@ button.admin-modal-close:hover {
     overflow: auto;
     scrollbar-width: thin;
   }
+  .admin-main.admin-compact.admin-overview-page {
+    height: auto;
+    min-height: 100dvh;
+    max-height: none;
+    overflow: visible;
+  }
+  .admin-main.admin-compact.admin-overview-page > .admin-stage {
+    flex: 0 0 auto;
+    min-height: auto;
+    overflow: visible;
+  }
   .admin-compact.admin-affiliates-page > .admin-stage,
   .admin-compact.admin-bookings-page > .admin-stage,
   .admin-compact.admin-contents-page > .admin-stage,
