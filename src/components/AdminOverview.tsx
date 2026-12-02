@@ -19,7 +19,7 @@ import {
 import type { PlatformState, Reservation } from "@/lib/platform/model";
 import { amountPaid } from "@/lib/platform/booking-states";
 import { formatMoney } from "@/lib/format";
-import { pragueLocal } from "@/lib/platform/time";
+import { bookingsReceivedOn, pragueLocal } from "@/lib/platform/time";
 import { RecordDrawer, recordsCss } from "./AdminRecords";
 import css from "./admin-overview.module.css";
 
@@ -78,14 +78,15 @@ export function AdminOverview({
   filterSlot: HTMLDivElement | null;
   updateInquiry: (id: string, status: string) => Promise<unknown>;
 }) {
-  const today = pragueToday();
+  const initialToday = pragueToday();
   const [now, setNow] = useState(() => Date.now()),
     [page, setPage] = useState(0),
     [size, setSize] = useState(4),
     [selected, setSelected] = useState<string | null>(null),
     [mode, setMode] = useState<RangeMode>("oggi"),
-    [from, setFrom] = useState(today),
-    [to, setTo] = useState(today);
+    [from, setFrom] = useState(initialToday),
+    [to, setTo] = useState(initialToday);
+  const today = pragueLocal(new Date(now).toISOString()).slice(0, 10);
   const list = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -129,6 +130,9 @@ export function AdminOverview({
 
   const collected = scoped.filter((row) => amountPaid(row) > 0),
     outstanding = scoped.filter((row) => row.totalCents > amountPaid(row));
+  const todayArrivals = bookingsReceivedOn(data.bookings, today)
+    .slice()
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   const rows = data.inquiries
       .slice()
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
@@ -260,6 +264,43 @@ export function AdminOverview({
       </section>
       <div className={css.panels}>
         <aside className={css.side}>
+          <section className={`${css.card} ${css.newBookings}`}>
+            <header className={css.cardHeader}>
+              <div className={css.cardTitle}>
+                <span className={`${css.metricIcon} ${css.blue}`}>
+                  <Ticket size={17} />
+                </span>
+                <h2>Ricevute oggi</h2>
+              </div>
+              <Link href="/admin/prenotazioni" aria-label="Apri tutte le prenotazioni">
+                <ArrowUpRight size={16} />
+              </Link>
+            </header>
+            <p className={css.newBookingsCount}>{todayArrivals.length} prenotazioni inserite oggi</p>
+            {todayArrivals.length ? (
+              <ul className={css.newBookingsList}>
+                {todayArrivals.slice(0, 6).map((booking) => {
+                  const tour = data.tours.find((row) => row.slug === booking.tourSlug);
+                  const departure = tour?.slots.find((row) => row.id === booking.slotId);
+                  return (
+                    <li key={booking.id}>
+                      <Link href={`/admin/prenotazioni/${booking.pnr}`}>
+                        <strong>{booking.name}</strong>
+                        <span>{tour?.title || booking.tourSlug} · {booking.pnr}</span>
+                        <small>
+                          Inserita {date(booking.createdAt)}
+                          {departure ? ` · tour ${date(departure.startsAt)}` : ""}
+                          {booking.status === "cancelled" ? " · annullata/scaduta" : ""}
+                        </small>
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <p className={css.empty}>Nessuna prenotazione ricevuta oggi</p>
+            )}
+          </section>
           <section className={`${css.card} ${css.departures}`}>
             <header className={css.cardHeader}>
               <div className={css.cardTitle}>

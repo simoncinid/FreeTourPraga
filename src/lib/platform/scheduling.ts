@@ -10,6 +10,20 @@ export function weeklySchedules(tour: Pick<CatalogTour, "weeklySchedules" | "sch
   return tour.weeklySchedules ?? (tour.schedule?.enabled ? [tour.schedule] : []);
 }
 
+/** Recover the imported free Castle tour when staff has configured public dates. */
+export function reconcileFreeCastleAvailability(tour: CatalogTour, today: string) {
+  if (
+    tour.slug === "free-tour-castello-praga" &&
+    tour.isFreeTour &&
+    tour.published &&
+    tour.meetingAddress.trim() &&
+    weeklySchedules(tour).some(
+      (schedule) => schedule.to >= today && schedule.times.length > 0 && schedule.capacity > 0,
+    )
+  )
+    tour.operationalReviewRequired = false;
+}
+
 export function baseScheduleCapacity(tour: CatalogTour, date: string, time: string) {
   const day = new Date(`${date}T12:00:00Z`).getUTCDay();
   return weeklySchedules(tour).findLast((rule) =>

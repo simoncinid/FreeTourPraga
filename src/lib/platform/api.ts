@@ -64,6 +64,7 @@ import {
   managedBooking,
   enqueue,
   moveReservation,
+  editCustomerBooking,
   notification,
   quote,
   releaseExpired,
@@ -251,8 +252,12 @@ export async function platformApi(request: Request, path: string[]) {
       const body = z
         .object({
           proof: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
-          action: z.enum(["view", "move", "cancel"]).default("view"),
+          action: z.enum(["view", "move", "edit", "cancel"]).default("view"),
           slotId: z.string().max(200).optional(),
+          firstName: z.string().trim().min(1).max(80).optional(),
+          lastName: z.string().trim().min(1).max(80).optional(),
+          email: z.string().trim().email().max(254).optional(),
+          phone: z.string().trim().max(40).regex(/^[+\d\s().-]*$/).optional(),
           reason: z.string().trim().min(2).max(1000).optional(),
         })
         .parse(await jsonBody(request));
@@ -260,6 +265,22 @@ export async function platformApi(request: Request, path: string[]) {
       if (body.action === "move") {
         if (!body.slotId) throw new HttpError(400, "Seleziona una partenza");
         await moveReservation(pnr, body.slotId, "customer-link", body.proof);
+      }
+      if (body.action === "edit") {
+        if (!body.firstName || !body.lastName || !body.email || body.phone === undefined)
+          throw new HttpError(400, "Completa nome, cognome, email e telefono");
+        await editCustomerBooking(
+          pnr,
+          {
+            firstName: body.firstName,
+            lastName: body.lastName,
+            email: body.email,
+            phone: body.phone,
+            slotId: body.slotId,
+          },
+          "customer-link",
+          body.proof,
+        );
       }
       if (body.action === "cancel") {
         if (!body.reason) throw new HttpError(400, "Indica il motivo");

@@ -6,9 +6,13 @@ export const metadata = {
 };
 export default async function Page({
   params,
+  searchParams,
 }: {
   params: Promise<{ pnr: string }>;
+  searchParams: Promise<{ proof?: string | string[] }>;
 }) {
   if ((await params).pnr !== "confermata") notFound();
-  return <BookingConfirmation />;
+  const query = await searchParams;
+  const proof = typeof query.proof === "string" ? query.proof : "";
+  return <BookingConfirmation initialProof={proof} />;
 }

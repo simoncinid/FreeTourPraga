@@ -19,6 +19,9 @@ import {
   releaseExpired,
 } from "../src/lib/platform/booking";
 import { checkoutSchema, publicCheckoutSchema, tourSchema } from "../src/lib/platform/validation";
+import { calendarOperation } from "../src/lib/platform/calendar-operations";
+import { bookingsReceivedOn } from "../src/lib/platform/time";
+import { generateScheduledSlots, publicTour, reconcileFreeCastleAvailability } from "../src/lib/platform/scheduling";
 let temp: string;
 before(async () => {
   if (process.env.TEST_POSTGRES === "1") {
@@ -87,6 +90,55 @@ test("server recalculates multi-tour discount; client amounts cannot change it",
     q.reduce((n, x) => n + x.totalCents, 0),
     6120,
   );
+});
+test("opening dates restores bookability for the configured Prague Castle free tour", () => {
+  const state = initialState();
+  const tour = structuredClone(state.tours[0]);
+  tour.id = "free-tour-castello-praga-test";
+  tour.slug = "free-tour-castello-praga";
+  tour.isFreeTour = true;
+  tour.operationalReviewRequired = true;
+  tour.meetingAddress = "Hradčanské náměstí, Praha";
+  tour.weeklySchedules = [];
+  state.tours.push(tour);
+  calendarOperation(state, {
+    tourIds: [tour.id],
+    from: "2099-01-02",
+    to: "2099-01-02",
+    weekdays: [5],
+    times: ["10:30"],
+    action: "open",
+    capacity: 25,
+  });
+  assert.equal(tour.operationalReviewRequired, false);
+  assert.equal(tour.slots.some((slot) => slot.startsAt.startsWith("2099-01-02")), true);
+});
+test("existing opened Castle free-tour dates clear the legacy review hold on state hydration", () => {
+  const tour = structuredClone(initialState().tours[0]);
+  tour.slug = "free-tour-castello-praga";
+  tour.isFreeTour = true;
+  tour.published = true;
+  tour.operationalReviewRequired = true;
+  tour.meetingAddress = "Hradčanské náměstí, Praha";
+  tour.weeklySchedules = [{
+    from: "2027-02-14",
+    to: "2027-02-14",
+    weekdays: [0],
+    times: ["10:30"],
+    capacity: 25,
+  }];
+  reconcileFreeCastleAvailability(tour, "2026-12-02");
+  assert.equal(tour.operationalReviewRequired, false);
+  generateScheduledSlots(tour, Date.parse("2026-12-02T12:00:00Z"));
+  assert.ok(publicTour(initialState(), tour).slots.some((slot) => slot.startsAt.startsWith("2027-02-14")));
+});
+test("today's overview uses booking receipt date, includes expired rows and ignores departure date", () => {
+  const rows = [
+    { createdAt: "2026-12-02T00:30:00Z", startsAt: "2027-02-13T09:00:00Z", status: "cancelled" },
+    { createdAt: "2026-12-02T01:30:00Z", startsAt: "2027-03-13T09:00:00Z", status: "pending" },
+    { createdAt: "2026-12-01T22:30:00Z", startsAt: "2027-02-13T09:00:00Z", status: "pending" },
+  ];
+  assert.deepEqual(bookingsReceivedOn(rows, "2026-12-02"), rows.slice(0, 2));
 });
 test("concurrent requests cannot oversell inventory", async () => {
   await transaction((s) => {

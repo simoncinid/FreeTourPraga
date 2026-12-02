@@ -287,9 +287,53 @@
 }
 .side {
   display: grid;
-  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-rows: minmax(0, 1fr) auto auto;
   gap: 16px;
   min-height: 0;
+}
+.newBookings {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.newBookingsCount {
+  padding: 10px 18px 0;
+  color: #66839b;
+  font-size: 11px;
+}
+.newBookingsList {
+  min-height: 0;
+  overflow: auto;
+  padding: 4px 18px 12px;
+}
+.newBookingsList li + li {
+  border-top: 1px solid #edf1f5;
+}
+.newBookingsList a {
+  display: grid;
+  gap: 2px;
+  padding: 8px 0;
+}
+.newBookingsList strong {
+  overflow: hidden;
+  color: #29485f;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.newBookingsList span,
+.newBookingsList small {
+  overflow: hidden;
+  color: #70859a;
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.newBookingsList small {
+  color: #91a0ae;
+}
+.newBookings .empty {
+  padding: 4px 18px 16px;
 }
 .departures {
   display: flex;

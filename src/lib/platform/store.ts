@@ -13,7 +13,8 @@ import {
   mergeContentPages,
   siteContent,
 } from "./content";
-import { generateScheduledSlots } from "./scheduling";
+import { generateScheduledSlots, reconcileFreeCastleAvailability } from "./scheduling";
+import { pragueLocal } from "./time";
 import type { PlatformState } from "./model";
 import { releaseExpired } from "./payment-holds";
 import { normalizeSettings } from "./email-templates";
@@ -76,6 +77,7 @@ function hydrate(state: PlatformState, generateSlots = true) {
   for (const tour of state.tours) {
     // Clausola tour vuota → usa la globale (tour esistenti e nuovi).
     if (typeof tour.cancellationClause !== "string") tour.cancellationClause = "";
+    reconcileFreeCastleAvailability(tour, pragueLocal(new Date().toISOString()).slice(0, 10));
     // Retain every referenced slot so old confirmations and cancellations still resolve.
     tour.slots = tour.slots.filter((slot) => !slot.id.startsWith("schedule:") || Date.parse(slot.startsAt) >= Date.now() - 86400000 || bookedSlots.has(slot.id));
     if (generateSlots && !tour.archivedAt) generateScheduledSlots(tour, undefined, bookedSlots);

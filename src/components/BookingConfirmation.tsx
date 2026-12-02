@@ -7,7 +7,7 @@ import { bookingLabels, bookingState } from "@/lib/platform/booking-states";
 import { formatMoney } from "@/lib/format";
 import type { orderConfirmation } from "@/lib/platform/booking";
 type Receipt = Awaited<ReturnType<typeof orderConfirmation>>;
-export function BookingConfirmation() {
+export function BookingConfirmation({ initialProof = "" }: { initialProof?: string }) {
   const [receipt, setReceipt] = useState<Receipt | null>(null),
     [proof, setProof] = useState(""),
     [message, setMessage] = useState("");
@@ -15,10 +15,9 @@ export function BookingConfirmation() {
     let cancelled = false;
     async function load() {
       try {
-        const saved = JSON.parse(
-          sessionStorage.getItem("ftp-checkout-receipt") || "null",
-        );
-        if (!saved?.proof) {
+        const saved = JSON.parse(sessionStorage.getItem("ftp-checkout-receipt") || "null");
+        const receiptProof = initialProof || saved?.proof || "";
+        if (!receiptProof) {
           setMessage(
             "Trovi il riepilogo e l’esito della prenotazione nella conferma inviata via email.",
           );
@@ -27,13 +26,13 @@ export function BookingConfirmation() {
         const r = await fetch("/api/platform/confirmation", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ proof: saved.proof }),
+          body: JSON.stringify({ proof: receiptProof }),
         });
         const d = await r.json();
         if (!r.ok) throw Error(d.error);
         if (cancelled) return;
         setReceipt(d);
-        setProof(saved.proof);
+        setProof(receiptProof);
       } catch (e) {
         if (!cancelled)
           setMessage(
@@ -47,7 +46,7 @@ export function BookingConfirmation() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [initialProof]);
   const payment = receipt?.payment;
   const paymentDialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {

@@ -41,6 +41,12 @@ export function pragueLocal(iso: string) {
   return localFormatter.format(new Date(iso))
     .replace(" ", "T");
 }
+export function bookingsReceivedOn<T extends { createdAt: string }>(
+  bookings: T[],
+  day: string,
+) {
+  return bookings.filter((booking) => pragueLocal(booking.createdAt).slice(0, 10) === day);
+}
 export function pragueInstant(local: string) {
   const desired = Date.parse(`${local}:00Z`);
   if (!Number.isFinite(desired)) throw new Error("Data non valida");

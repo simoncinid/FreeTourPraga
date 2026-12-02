@@ -167,6 +167,17 @@ export function calendarOperation(
         at: new Date().toISOString(),
       };
       tour.calendarRules = [...(tour.calendarRules ?? []), rule];
+      // The imported Prague Castle free tour had a legacy review hold that
+      // hid every date from the public catalog even after staff opened dates.
+      // Opening availability is the operational confirmation for this
+      // no-fixed-price tour once its meeting point is configured.
+      if (
+        op.action === "open" &&
+        tour.slug === "free-tour-castello-praga" &&
+        tour.isFreeTour &&
+        tour.meetingAddress.trim()
+      )
+        tour.operationalReviewRequired = false;
       if (op.action === "open" && op.times.length) {
         const cursor = new Date(`${op.from}T12:00:00Z`);
         while (cursor.toISOString().slice(0, 10) <= op.to) {

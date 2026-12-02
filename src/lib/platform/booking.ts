@@ -153,6 +153,15 @@ export function notification(s: PlatformState, b: Reservation, kind: string) {
   const { fecha, hora, when } = pragueDateParts(slot.startsAt);
   const cf7 = cf7MailForSlug(tour.slug, tour.title);
   const manageUrl = `${site.url}/gestisci-prenotazione/${b.pnr}/${bookingManagementProof(b.id, b.pnr)}`;
+  const order = s.orders.find((item) => item.id === b.orderId);
+  const paymentUrl =
+    order?.token &&
+    b.status !== "cancelled" &&
+    b.paymentMethod === "whatsapp" &&
+    b.totalCents > amountPaid(b) &&
+    Date.parse(order.expiresAt) > Date.now()
+      ? `${site.url}/prenotazione/confermata?proof=${encodeURIComponent(order.token)}`
+      : "";
   const whatsappText = `Ciao, vorrei modificare o annullare la prenotazione ${b.pnr} per ${tour.title} del ${fecha} alle ${hora}. Nome: ${b.name}.`;
   const whatsappModifica = contact.whatsappNumber
     ? `https://wa.me/${contact.whatsappNumber}?text=${encodeURIComponent(whatsappText)}`
@@ -215,6 +224,7 @@ export function notification(s: PlatformState, b: Reservation, kind: string) {
     note_tour: tour.tourNotes?.trim() || "",
     cancellazione: cancellationNote(b.policy ?? tour, settings),
     manageUrl,
+    paymentUrl,
     whatsappModifica,
     calendarUrl,
     assistenza: `${contact.email} · ${contact.phone || ""}`.trim(),
@@ -249,6 +259,16 @@ export function notification(s: PlatformState, b: Reservation, kind: string) {
     template.html.replaceAll("EUR {totale}", "{totale}"),
     htmlVars,
   );
+  if (!paymentUrl) {
+    text = text
+      .replace(/\n?Riapri la scelta del pagamento:\s*\n?/g, "\n")
+      .replace(/\n{3,}/g, "\n\n");
+    html = html.replace(/<p><a href="">Riapri la scelta del pagamento<\/a><\/p>/g, "");
+  }
+  if (paymentUrl && !text.includes(paymentUrl)) {
+    text = `${text}\n\nRiapri la scelta del pagamento: ${paymentUrl}`;
+    html = `${html}<p><a href="${escapeHtml(paymentUrl)}">Riapri la scelta del pagamento</a></p>`;
+  }
   if (
     whatsappModifica &&
     /conferm|aggiorn|modific/i.test(kind) &&
@@ -777,6 +797,64 @@ export async function moveReservation(
     return b;
   });
 }
+
+export async function editCustomerBooking(
+  pnr: string,
+  input: { firstName: string; lastName: string; email: string; phone: string; slotId?: string },
+  actor: string,
+  proof: string,
+) {
+  return transaction((s) => {
+    if (!actor) throw new HttpError(401, "Operatore autorizzato richiesto");
+    const b = s.bookings.find((x) => x.pnr === pnr);
+    if (!b) throw new HttpError(404, "Prenotazione non trovata");
+    requireBookingManagement(s, pnr, proof);
+    if (
+      !["confirmed", "pending", "awaiting_payment"].includes(b.status) ||
+      b.presence
+    )
+      throw new HttpError(409, "La prenotazione non è modificabile");
+    const { tour, slot: old } = slotFor(s, b);
+    if (Date.parse(old.startsAt) <= Date.now())
+      throw new HttpError(409, "Il tour è già iniziato: contatta lo staff.");
+
+    const nextSlotId = input.slotId?.trim() || old.id;
+    if (nextSlotId !== old.id) {
+      const settings = normalizeSettings(s.settings);
+      const hours = b.policy?.cancellationHours ?? settings.cancellationHours;
+      if (
+        !canCustomerMove(b) ||
+        !tour.published ||
+        tour.operationalReviewRequired ||
+        Date.parse(old.startsAt) - Date.now() < hours * 3600000
+      )
+        throw new HttpError(409, "Il termine per cambiare partenza è scaduto: contatta lo staff.");
+      const next = tour.slots.find((x) => x.id === nextSlotId);
+      if (
+        !next ||
+        next.closed ||
+        isTourClosed(tour, next.startsAt) ||
+        tour.operationalReviewRequired ||
+        !tour.published ||
+        Date.parse(next.startsAt) < Date.now() + bookingLeadMs(tour)
+      )
+        throw new HttpError(409, "Partenza non disponibile");
+      if (next.capacity - next.reserved < b.totalGuests)
+        throw new HttpError(409, "Posti insufficienti");
+      old.reserved = Math.max(0, old.reserved - b.totalGuests);
+      next.reserved += b.totalGuests;
+      b.slotId = next.id;
+      b.expiresAt = new Date(Date.parse(next.startsAt) + 30 * 86400000).toISOString();
+      noteLowSeats(s, [lowSeatLine(tour.title, next)]);
+    }
+    b.name = `${input.firstName.trim()} ${input.lastName.trim()}`.trim();
+    b.email = input.email.trim().toLowerCase();
+    b.phone = input.phone.trim();
+    notification(s, b, "Modificata");
+    audit(s, actor, "booking.customer_edit", b.pnr);
+    return b;
+  });
+}
 function whatsappPayment(state: PlatformState, order: Order) {
   const bookings = state.bookings.filter(
     (booking) =>
@@ -901,6 +979,8 @@ export async function managedBooking(pnr: string, proof: string) {
     pnr: b.pnr,
     tourTitle: tour.title,
     name: b.name,
+    email: b.email,
+    phone: b.phone,
     startsAt: slot.startsAt,
     slotId: b.slotId,
     adults: b.adults,
@@ -925,6 +1005,9 @@ export async function managedBooking(pnr: string, proof: string) {
       beforeStart &&
       tour.published &&
       !tour.operationalReviewRequired,
+    canEditDetails:
+      ["confirmed", "pending", "awaiting_payment"].includes(b.status) &&
+      !b.presence && beforeStart,
     canCancel:
       ["confirmed", "pending", "awaiting_payment"].includes(b.status) &&
       !b.presence && beforeStart && Date.parse(slot.startsAt) - Date.now() >= (b.policy?.refundBands?.zeroHours ?? 0) * 3600000,

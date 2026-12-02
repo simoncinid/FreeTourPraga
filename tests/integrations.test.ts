@@ -10,10 +10,11 @@ import {
   cancelReservation,
   managedBooking,
   moveReservation,
+  editCustomerBooking,
 } from "../src/lib/platform/booking";
 import { readState, transaction, initialState } from "../src/lib/platform/store";
 import { bookingManagementProof } from "../src/lib/platform/security";
-import { checkoutSchema } from "../src/lib/platform/validation";
+import { checkoutSchema, publicCheckoutSchema } from "../src/lib/platform/validation";
 import { reservationIcs } from "../src/lib/platform/calendar";
 let temp: string;
 before(async () => {
@@ -58,7 +59,9 @@ test("cash checkout queues a receipt and staff confirmation queues the confirmat
   await transaction((state) => {
     const booking = state.bookings.find((item) => item.orderId === order.id)!;
     assert.equal(booking.status, "pending");
-    assert.ok(state.jobs.find((job) => job.bookingPnr === booking.pnr && job.key.includes(":Ricevuta:")));
+    const receipt = state.jobs.find((job) => job.bookingPnr === booking.pnr && job.key.includes(":Ricevuta:"));
+    assert.ok(receipt);
+    assert.doesNotMatch(receipt.html!, /href=""/);
     booking.status = "confirmed";
     notification(state, booking, "Confermata");
   });
@@ -122,6 +125,52 @@ test("customer manage link can move and cancel safely", async () => {
   const after = await managedBooking(current.pnr, proof);
   assert.equal(after.canCancel, false);
   assert.equal(after.canMove, false);
+});
+test("customer self service updates first name, surname, email, phone and departure atomically", async () => {
+  const order = await createOrder(input(), randomUUID());
+  const state = await readState();
+  const booking = state.bookings.find((item) => item.orderId === order.id)!;
+  const proof = bookingManagementProof(booking.id, booking.pnr);
+  await editCustomerBooking(
+    booking.pnr,
+    {
+      firstName: "Paola",
+      lastName: "Prova Nuova",
+      email: "paola.nuova@example.com",
+      phone: "+39 333 9876543",
+      slotId: "old-town-2",
+    },
+    "customer-link",
+    proof,
+  );
+  const updated = await managedBooking(booking.pnr, proof);
+  assert.equal(updated.name, "Paola Prova Nuova");
+  assert.equal(updated.email, "paola.nuova@example.com");
+  assert.equal(updated.phone, "+39 333 9876543");
+  assert.equal(updated.slotId, "old-town-2");
+  assert.ok((await readState()).jobs.some((job) => job.bookingPnr === booking.pnr && job.key.includes(":Modificata:")));
+});
+
+test("WhatsApp receipt email contains a durable link to reopen payment options", async () => {
+  await transaction((state) => {
+    state.settings.emailTemplates.received.text = "Ciao {nome}\n{manageUrl}";
+    state.settings.emailTemplates.received.html = "<p>{manageUrl}</p>";
+  });
+  const order = await createOrder(
+    publicCheckoutSchema.parse({
+      items: [{ tourSlug: "castello-praga-mala-strana", slotId: "castle-3", adults: 1 }],
+      name: "Cliente Test",
+      email: "cliente@example.com",
+      phone: "+393331234567",
+      termsAccepted: true,
+    }),
+    randomUUID(),
+  );
+  const state = await readState();
+  const booking = state.bookings.find((item) => item.orderId === order.id)!;
+  const email = state.jobs.find((job) => job.bookingPnr === booking.pnr && job.key.includes(":Ricevuta:"))!;
+  assert.match(email.text!, /Riapri la scelta del pagamento: https?:\/\/[^\s]+\/prenotazione\/confermata\?proof=/);
+  assert.match(email.html!, /Riapri la scelta del pagamento/);
 });
 test("checkout rejects stripe payment method", () => {
   assert.throws(() =>

@@ -27,6 +27,7 @@ export const EMAIL_PLACEHOLDERS = [
   "note_tour",
   "cancellazione",
   "manageUrl",
+  "paymentUrl",
   "whatsappModifica",
   "calendarUrl",
   "assistenza",
@@ -75,6 +76,7 @@ export const EMAIL_PLACEHOLDER_HELP: Record<
   note_tour: "Note operative del tour (campo note tour in admin).",
   cancellazione: "Clausola di cancellazione applicata a quella prenotazione.",
   manageUrl: "Link per gestire modifica/cancellazione della prenotazione.",
+  paymentUrl: "Link temporaneo per riaprire le opzioni WhatsApp del pagamento.",
   whatsappModifica: "Link WhatsApp precompilato per richiedere modifica o annullo.",
   calendarUrl: "Link per scaricare/aggiungere la partenza al calendario.",
   assistenza: "Contatti assistenza del sito (email · telefono).",
@@ -131,8 +133,8 @@ export function defaultEmailTemplates(): EmailTemplates {
   return {
     received: {
       subject: "Prenotazione ricevuta · {pnr} · {tour}",
-      text: "Ciao {nome},\n\nAbbiamo ricevuto la tua prenotazione {pnr} per {tour} del {fecha} alle {hora} ({persone}).\nRiceverai la conferma quando il team avrà verificato la prenotazione.\n\n{pagamento}\n{nota}\n{incontro}, {indirizzo}\n\n{manageUrl}\n{firma}",
-      html: '<p>Ciao {nome},</p><p>Abbiamo ricevuto la tua prenotazione <b>{pnr}</b> per {tour} del {fecha} alle {hora} ({persone}). Riceverai la conferma quando il team avrà verificato la prenotazione.</p><p>{pagamento}<br>{nota}</p><p>{incontro}, {indirizzo}</p><p><a href="{manageUrl}">Gestisci prenotazione</a></p><p>{firma}</p>',
+      text: "Ciao {nome},\n\nAbbiamo ricevuto la tua prenotazione {pnr} per {tour} del {fecha} alle {hora} ({persone}).\nRiceverai la conferma quando il team avrà verificato la prenotazione.\n\n{pagamento}\n{nota}\n{incontro}, {indirizzo}\n\n{manageUrl}\nRiapri la scelta del pagamento: {paymentUrl}\n{firma}",
+      html: '<p>Ciao {nome},</p><p>Abbiamo ricevuto la tua prenotazione <b>{pnr}</b> per {tour} del {fecha} alle {hora} ({persone}). Riceverai la conferma quando il team avrà verificato la prenotazione.</p><p>{pagamento}<br>{nota}</p><p>{incontro}, {indirizzo}</p><p><a href="{manageUrl}">Gestisci prenotazione</a></p><p><a href="{paymentUrl}">Riapri la scelta del pagamento</a></p><p>{firma}</p>',
     },
     adminCancelled: {
       subject: "Cancellazione freetourpraga.com italiano · {pnr}",

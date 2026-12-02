@@ -6,6 +6,7 @@ import type { managedBooking } from "@/lib/platform/booking";
 import { bookingLabels, bookingState } from "@/lib/platform/booking-states";
 import { minimumContributionNote } from "@/lib/tour-rules";
 import { formatMoney } from "@/lib/format";
+import { SlotDatePicker } from "./SlotDatePicker";
 type Booking = Awaited<ReturnType<typeof managedBooking>>;
 const date = (value: string) =>
   new Date(value).toLocaleString("it-IT", {
@@ -13,12 +14,34 @@ const date = (value: string) =>
     dateStyle: "full",
     timeStyle: "short",
   });
+const pragueDay = (value: string) =>
+  new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Prague" }).format(new Date(value));
 export function ManageBooking({ pnr, proof }: { pnr: string; proof: string }) {
   const [booking, setBooking] = useState<Booking | null>(null),
     [message, setMessage] = useState(""),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
-    [slot, setSlot] = useState("");
+    [slot, setSlot] = useState(""),
+    [firstName, setFirstName] = useState(""),
+    [lastName, setLastName] = useState(""),
+    [email, setEmail] = useState(""),
+    [phone, setPhone] = useState("");
+  const selectedDay = booking?.slots.find((item) => item.id === slot)
+    ? pragueDay(booking.slots.find((item) => item.id === slot)!.startsAt)
+    : "";
+  const availableDays = booking
+    ? [...new Set(booking.slots.map((item) => pragueDay(item.startsAt)))].sort()
+    : [];
+  const timesForDay = booking?.slots.filter((item) => pragueDay(item.startsAt) === selectedDay) ?? [];
+  function applyBooking(data: Booking) {
+    setBooking(data);
+    setSlot(data.slotId);
+    const names = data.name.trim().split(/\s+/);
+    setFirstName(names.shift() || "");
+    setLastName(names.join(" "));
+    setEmail(data.email);
+    setPhone(data.phone);
+  }
   async function send(action = "view", fields: Record<string, unknown> = {}) {
     setBusy(true);
     setError("");
@@ -30,13 +53,14 @@ export function ManageBooking({ pnr, proof }: { pnr: string; proof: string }) {
       });
       const d = await r.json();
       if (!r.ok) throw Error(d.error || "Operazione non riuscita");
-      setBooking(d);
-      setSlot(d.slotId);
+      applyBooking(d);
       if (action !== "view")
         setMessage(
           action === "cancel"
             ? "Prenotazione cancellata. Riceverai la comunicazione aggiornata via email."
-            : "Partenza aggiornata. Riceverai la nuova conferma via email.",
+            : action === "edit"
+              ? "Dati aggiornati. Riceverai la conferma aggiornata via email."
+              : "Partenza aggiornata. Riceverai la nuova conferma via email.",
         );
     } catch (e) {
       setError(e instanceof Error ? e.message : "Connessione non disponibile.");
@@ -55,14 +79,18 @@ export function ManageBooking({ pnr, proof }: { pnr: string; proof: string }) {
       .then(async (r) => {
         const data = await r.json();
         if (!r.ok) throw Error(data.error || "Link non valido");
-        setBooking(data);
-        setSlot(data.slotId);
+        applyBooking(data);
       })
       .catch((e) => {
         if (!controller.signal.aborted) setError(e.message);
       });
     return () => controller.abort();
   }, [pnr, proof]);
+  const savedNames = booking?.name.trim().split(/\s+/) ?? [];
+  const unchangedDetails = booking &&
+    firstName === (savedNames[0] || "") &&
+    lastName === savedNames.slice(1).join(" ") &&
+    email === booking.email && phone === booking.phone;
   return (
     <section className={`${ui.page} ${ui.management} section`}>
       <div className="container-page max-w-3xl">
@@ -154,44 +182,60 @@ export function ManageBooking({ pnr, proof }: { pnr: string; proof: string }) {
                   </p>
                 )}
             </article>
-            {booking.canMove && (
+            {booking.canEditDetails && (
               <form
                 className="card mb-6 grid gap-4 p-6"
                 onSubmit={(e) => {
                   e.preventDefault();
-                  if (busy || slot === booking.slotId) return;
-                  send("move", { slotId: slot });
+                  if (busy) return;
+                  send("edit", {
+                    firstName,
+                    lastName,
+                    email,
+                    phone,
+                    ...(booking.canMove ? { slotId: slot } : {}),
+                  });
                 }}
               >
-                <h2 className="display-md">Cambia data o orario</h2>
-                <p className="text-sm">
-                  Puoi cambiare partenza su questo tour fino a{" "}
-                  {booking.cancellationHours} ore prima, a parità di
-                  partecipanti e in base alla disponibilità.
-                </p>
-                <label>
-                  Nuova partenza
-                  <select
-                    className="text-input"
-                    value={slot}
-                    onChange={(e) => setSlot(e.target.value)}
-                    disabled={busy}
-                  >
-                    {booking.slots.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {date(s.startsAt)}
-                        {s.id === booking.slotId
-                          ? " · partenza attuale"
-                          : ` · ${s.available} posti disponibili`}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                <h2 className="display-md">Modifica i tuoi dati</h2>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <label>Nome<input className="text-input mt-2" autoComplete="given-name" required maxLength={80} value={firstName} onChange={(e) => setFirstName(e.target.value)} disabled={busy} /></label>
+                  <label>Cognome<input className="text-input mt-2" autoComplete="family-name" required maxLength={80} value={lastName} onChange={(e) => setLastName(e.target.value)} disabled={busy} /></label>
+                  <label>Email<input className="text-input mt-2" type="email" autoComplete="email" required maxLength={254} value={email} onChange={(e) => setEmail(e.target.value)} disabled={busy} /></label>
+                  <label>Telefono<input className="text-input mt-2" type="tel" autoComplete="tel" maxLength={40} value={phone} onChange={(e) => setPhone(e.target.value)} disabled={busy} /></label>
+                </div>
+                {booking.canMove && (
+                  <>
+                    <h3 className="font-bold">Cambia data o orario</h3>
+                    <p className="text-sm">Puoi cambiare partenza su questo tour fino a {booking.cancellationHours} ore prima, a parità di partecipanti e in base alla disponibilità.</p>
+                    <SlotDatePicker
+                      days={availableDays}
+                      value={selectedDay}
+                      onChange={(day) => {
+                        const next = booking.slots.find((item) => pragueDay(item.startsAt) === day);
+                        if (next) setSlot(next.id);
+                      }}
+                      placeholder="Scegli una nuova data"
+                    />
+                    {timesForDay.length > 0 && (
+                      <label>Orario
+                        <select className="text-input mt-2" value={slot} onChange={(e) => setSlot(e.target.value)} disabled={busy}>
+                          {timesForDay.map((item) => (
+                            <option key={item.id} value={item.id}>
+                              {new Date(item.startsAt).toLocaleTimeString("it-IT", { timeZone: "Europe/Prague", hour: "2-digit", minute: "2-digit" })}
+                              {item.id === booking.slotId ? " · partenza attuale" : ` · ${item.available} posti disponibili`}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    )}
+                  </>
+                )}
                 <button
-                  disabled={busy || slot === booking.slotId || !slot}
+                  disabled={busy || !firstName.trim() || !lastName.trim() || !email.trim() || Boolean(unchangedDetails && (!booking.canMove || slot === booking.slotId))}
                   className="button-secondary"
                 >
-                  Conferma nuova partenza
+                  Salva le modifiche
                 </button>
               </form>
             )}
