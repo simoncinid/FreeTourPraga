@@ -291,10 +291,30 @@
   color: #66839b;
 }
 .side {
-  display: grid;
-  grid-template-rows: auto auto auto;
+  display: contents;
+}
+.newBookings {
+  grid-column: 1;
+  grid-row: 1;
+}
+.departures {
+  grid-column: 1;
+  grid-row: 2;
+}
+.shortcuts {
+  grid-column: 2;
+  grid-row: 2;
+}
+.requests {
+  grid-column: 2;
+  grid-row: 1;
+  display: flex;
+  flex-direction: column;
+  align-self: start;
+  max-height: min(520px, 62vh);
+}
+.side {
   align-content: start;
-  gap: 16px;
   min-height: 0;
 }
 .newBookings {
@@ -486,7 +506,15 @@
     grid-template-columns: minmax(0, 1fr);
   }
   .side {
+    display: grid;
     grid-template-rows: auto auto auto;
+  }
+  .newBookings,
+  .departures,
+  .shortcuts,
+  .requests {
+    grid-column: auto;
+    grid-row: auto;
   }
   .newBookings {
     min-height: 200px;
