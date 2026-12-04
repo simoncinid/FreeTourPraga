@@ -23,6 +23,7 @@ import { z } from "zod";
 import { randomUUID } from "node:crypto";
 import { sanitizeRichText } from "../rich-text";
 import { tourGalleryImages } from "../tour-gallery";
+import { publicTourBySlug } from "./public";
 import QRCode from "qrcode";
 import { audit, localMode, readState, transaction } from "./store";
 import type { PlatformState } from "./model";
@@ -44,7 +45,7 @@ import {
   setStaffPaused,
   StaffError,
   toPublicStaff,
-  verifyStaffPassword,
+  verifyLoginPassword,
 } from "./staff";
 import {
   affiliateSchema,
@@ -73,7 +74,7 @@ import { runJobs, sendEmailTest } from "./providers";
 import { emailProvider } from "./email-delivery";
 import { maintainPrivacy } from "./maintenance";
 import { uploadMedia, uploadSupportFile } from "./media";
-import { mergeContentPages, siteContent } from "./content";
+import { siteContent } from "./content";
 import { siteContentSchema } from "./content-validation";
 import { prepareArticles } from "../article-urls";
 import wordpressRoutes from "@/content/wordpress-routes.json";
@@ -132,6 +133,12 @@ export async function platformApi(request: Request, path: string[]) {
       });
     }
     if (route === "catalog" && method === "GET") {
+      const slug = url.searchParams.get("tour");
+      if (slug) {
+        const tour = await publicTourBySlug(slug);
+        if (!tour) throw new HttpError(404, "Tour non disponibile");
+        return ok({ tours: [tour] });
+      }
       const s = await readState();
       return ok({
         tours: s.tours
@@ -200,7 +207,7 @@ export async function platformApi(request: Request, path: string[]) {
         .object({ email: z.string().email(), password: z.string().max(200) })
         .parse(await jsonBody(request));
       const user = await findStaffByEmail(body.email);
-      const validPassword = verifyStaffPassword(
+      const validPassword = await verifyLoginPassword(
         body.password,
         user?.passwordHash || `${"0".repeat(32)}:${"0".repeat(128)}`,
       );
@@ -360,12 +367,9 @@ export async function platformApi(request: Request, path: string[]) {
             : await uploadMedia(request),
         );
       if (route === "admin/state" && method === "GET") {
-        const s = await readState();
+        const [s, staff] = await Promise.all([readState(), listStaffAccounts()]);
         const content = siteContent(s.siteContent, s.pages);
-        const staffUsers = toPublicStaff(
-          await listStaffAccounts(),
-          user.email,
-        );
+        const staffUsers = toPublicStaff(staff, user.email);
         return ok({
           ...s,
           rateLimits: undefined,
@@ -375,7 +379,7 @@ export async function platformApi(request: Request, path: string[]) {
           role: user.role,
           staffUsers,
           siteContent: content,
-          pages: mergeContentPages(s.pages, content),
+          pages: s.pages,
           integrations: {
             database: !localMode(),
             stripe: false,
@@ -679,6 +683,16 @@ export async function platformApi(request: Request, path: string[]) {
             `manual:${user.email}`,
           ),
         );
+      }
+      if (route === "admin/booking-read" && method === "PATCH") {
+        const { pnr, read } = z.object({ pnr: z.string(), read: z.boolean() })
+          .parse(await jsonBody(request));
+        await transaction((s) => {
+          const booking = s.bookings.find((row) => row.pnr === pnr);
+          if (!booking) throw new HttpError(404, "Prenotazione non trovata");
+          booking.staffRead = read;
+        }, { generateSlots: false });
+        return ok({ ok: true });
       }
       if (section === "booking" && method === "PATCH") {
         const body = z
@@ -1055,13 +1069,27 @@ export async function platformApi(request: Request, path: string[]) {
         }
       }
       if (route === "admin/inquiry" && method === "PATCH") {
-        const body = z
+        const { id, status } = z
           .object({ id: z.string(), status: z.enum(["new", "handled"]) })
           .parse(await jsonBody(request));
         await transaction((s) => {
-          const i = s.inquiries.find((i) => i.id === body.id);
-          if (i) i.status = body.status;
-        });
+          const inquiry = s.inquiries.find((row) => row.id === id);
+          if (!inquiry) throw new HttpError(404, "Richiesta non trovata");
+          if (inquiry.status === status) return;
+          audit(s, user.email, "inquiry.status", id, { before: inquiry.status, after: status });
+          inquiry.status = status;
+        }, { generateSlots: false });
+        return ok({ ok: true });
+      }
+      if (route === "admin/inquiry" && method === "DELETE") {
+        const { id } = z.object({ id: z.string() }).parse(await jsonBody(request));
+        await transaction((s) => {
+          const index = s.inquiries.findIndex((row) => row.id === id);
+          if (index === -1) return;
+          s.inquiries.splice(index, 1);
+          s.jobs = s.jobs.filter((job) => job.key !== `inquiry:${id}` || job.status !== "queued");
+          audit(s, user.email, "inquiry.delete", id);
+        }, { generateSlots: false });
         return ok({ ok: true });
       }
       if (section === "affiliate" && path[2] === "qr" && method === "GET") {

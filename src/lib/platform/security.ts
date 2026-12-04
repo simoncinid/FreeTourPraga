@@ -5,7 +5,7 @@ import {
   timingSafeEqual,
 } from "node:crypto";
 import { cookies } from "next/headers";
-import { transaction } from "./store";
+import { database, localMode, transaction } from "./store";
 import { findStaffByEmail, verifyStaffPassword } from "./staff";
 export class HttpError extends Error {
   constructor(
@@ -92,15 +92,33 @@ export async function rateLimit(request: Request, bucket: string, max = 30) {
     request.headers.get("x-vercel-forwarded-for")?.split(",")[0] ||
     request.headers.get("x-forwarded-for")?.split(",")[0] ||
     "local";
-  await transaction((s) => {
+  const key = hash(`${bucket}:${ip}`);
+  function countAttempt(limits: Record<string, { count: number; resetAt: number }>) {
     const now = Date.now();
-    for (const [k, v] of Object.entries(s.rateLimits))
-      if (v.resetAt < now) delete s.rateLimits[k];
-    const key = hash(`${bucket}:${ip}`);
-    const r = (s.rateLimits[key] ??= { count: 0, resetAt: now + 60000 });
+    for (const [k, v] of Object.entries(limits))
+      if (v.resetAt < now) delete limits[k];
+    const r = (limits[key] ??= { count: 0, resetAt: now + 60000 });
     if (++r.count > max)
       throw new HttpError(429, "Troppe richieste. Riprova tra un minuto.");
-  });
+  }
+  // Login has its own row so authentication does not wait on reservations or outbox updates.
+  if (bucket === "login" && !localMode()) {
+    const db = database();
+    await db.$transaction(async (tx) => {
+      await tx.$executeRaw`
+        INSERT INTO "PlatformState" (id, data, "updatedAt")
+        VALUES ('login-rate-limits', '{}'::jsonb, CURRENT_TIMESTAMP)
+        ON CONFLICT (id) DO NOTHING
+      `;
+      const [row] = await tx.$queryRaw<{ data: Parameters<typeof countAttempt>[0] }[]>`
+        SELECT data FROM "PlatformState" WHERE id = 'login-rate-limits' FOR UPDATE
+      `;
+      countAttempt(row.data);
+      await tx.platformState.update({ where: { id: "login-rate-limits" }, data: { data: row.data } });
+    });
+    return;
+  }
+  await transaction((s) => countAttempt(s.rateLimits), { generateSlots: false });
 }
 export function bearer(request: Request, envName: string) {
   const expected = process.env[envName];

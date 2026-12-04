@@ -74,27 +74,64 @@ function hydrate(state: PlatformState, generateSlots = true) {
   state.settings = normalizeSettings(state.settings || {});
   releaseExpired(state);
   const bookedSlots = new Set(state.bookings.map(({ slotId }) => slotId));
+  const now = Date.now();
+  const today = pragueLocal(new Date(now).toISOString()).slice(0, 10);
   for (const tour of state.tours) {
     // Clausola tour vuota → usa la globale (tour esistenti e nuovi).
     if (typeof tour.cancellationClause !== "string") tour.cancellationClause = "";
-    reconcileFreeCastleAvailability(tour, pragueLocal(new Date().toISOString()).slice(0, 10));
+    reconcileFreeCastleAvailability(tour, today);
     // Retain every referenced slot so old confirmations and cancellations still resolve.
-    tour.slots = tour.slots.filter((slot) => !slot.id.startsWith("schedule:") || Date.parse(slot.startsAt) >= Date.now() - 86400000 || bookedSlots.has(slot.id));
-    if (generateSlots && !tour.archivedAt) generateScheduledSlots(tour, undefined, bookedSlots);
+    tour.slots = tour.slots.filter((slot) => !slot.id.startsWith("schedule:") || Date.parse(slot.startsAt) >= now - 86400000 || bookedSlots.has(slot.id));
+    if (generateSlots && !tour.archivedAt) generateScheduledSlots(tour, now, bookedSlots);
   }
   const content = siteContent(state.siteContent, state.pages);
   if (!state.siteContent) state.siteContent = content;
   state.pages = mergeContentPages(state.pages, content);
   return state;
 }
-async function readLocal(generateSlots = true) {
+async function readLocalRaw() {
   try {
-    return hydrate(JSON.parse(await readFile(file(), "utf8")) as PlatformState, generateSlots);
+    return JSON.parse(await readFile(file(), "utf8")) as PlatformState;
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
     return initialState();
   }
 }
+async function readLocal(generateSlots = true) {
+  return hydrate(await readLocalRaw(), generateSlots);
+}
+
+type PublicEditorial = Pick<PlatformState, "siteContent" | "pages"> & {
+  tours: Pick<PlatformState["tours"][number], "title" | "slug" | "canonicalPath">[];
+};
+
+export async function readPublicEditorial(): Promise<PublicEditorial> {
+  if (!localMode()) {
+    if (!hasProductionDatabase()) throw new Error("DATABASE_URL PostgreSQL richiesta");
+    const [row] = await database().$queryRaw<PublicEditorial[]>`
+      SELECT data->'siteContent' AS "siteContent", data->'pages' AS pages,
+        COALESCE((
+          SELECT jsonb_agg(jsonb_build_object(
+            'title', tour->'title', 'slug', tour->'slug', 'canonicalPath', tour->'canonicalPath'
+          ) ORDER BY position)
+          FROM jsonb_array_elements(data->'tours') WITH ORDINALITY AS catalog(tour, position)
+          WHERE tour->'published' = 'true'::jsonb
+        ), '[]'::jsonb) AS tours
+      FROM "PlatformState" WHERE id = 'main'
+    `;
+    if (row) return row;
+  } else if (process.env.NODE_ENV === "production") {
+    throw new Error("Archivio locale vietato in produzione");
+  }
+  const state = localMode() ? await readLocalRaw() : initialState();
+  return {
+    siteContent: state.siteContent,
+    pages: state.pages,
+    tours: state.tours.filter((tour) => tour.published)
+      .map(({ title, slug, canonicalPath }) => ({ title, slug, canonicalPath })),
+  };
+}
+
 // All mutations, including inventory, outbox and deduplication, commit together.
 // PostgreSQL row lock serializes requests across application instances and workers.
 export async function transaction<T>(

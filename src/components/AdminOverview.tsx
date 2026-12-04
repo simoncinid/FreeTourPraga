@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import {
@@ -10,8 +10,6 @@ import {
   ArrowUpRight,
   Inbox,
   CalendarDays,
-  Plus,
-  Mail,
   ArrowRight,
   ChevronLeft,
   ChevronRight,
@@ -20,8 +18,10 @@ import type { PlatformState, Reservation } from "@/lib/platform/model";
 import { amountPaid } from "@/lib/platform/booking-states";
 import { formatMoney } from "@/lib/format";
 import { bookingsReceivedOn, pragueLocal } from "@/lib/platform/time";
-import { RecordDrawer, recordsCss } from "./AdminRecords";
+import { InquiryDrawer } from "./InquiriesManager";
 import css from "./admin-overview.module.css";
+
+const REQUESTS_PER_PAGE = 4;
 
 type RangeMode = "oggi" | "ieri" | "domani" | "range";
 
@@ -58,53 +58,34 @@ function shiftDay(day: string, delta: number) {
   return base.toISOString().slice(0, 10);
 }
 
-function bookingDay(
-  booking: Reservation,
-  tours: PlatformState["tours"],
-) {
-  const tour = tours.find((row) => row.slug === booking.tourSlug);
-  const slot = tour?.slots.find((row) => row.id === booking.slotId);
-  return pragueLocal(slot?.startsAt || booking.createdAt).slice(0, 10);
-}
-
 export function AdminOverview({
   data,
   busy,
   filterSlot,
   updateInquiry,
+  removeInquiry,
+  markBookingUnread,
 }: {
-  data: Pick<PlatformState, "bookings" | "inquiries" | "tours" | "jobs">;
+  data: Pick<PlatformState, "bookings" | "inquiries" | "tours">;
   busy: boolean;
   filterSlot: HTMLDivElement | null;
   updateInquiry: (id: string, status: string) => Promise<unknown>;
+  removeInquiry: (id: string) => Promise<unknown>;
+  markBookingUnread: (pnr: string) => Promise<void>;
 }) {
   const initialToday = pragueToday();
   const [now, setNow] = useState(() => Date.now()),
     [page, setPage] = useState(0),
-    [size, setSize] = useState(4),
     [selected, setSelected] = useState<string | null>(null),
     [mode, setMode] = useState<RangeMode>("oggi"),
     [from, setFrom] = useState(initialToday),
     [to, setTo] = useState(initialToday);
   const today = pragueLocal(new Date(now).toISOString()).slice(0, 10);
-  const list = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 60000);
     return () => clearInterval(timer);
   }, []);
-  useEffect(() => {
-    const el = list.current;
-    if (!el) return;
-    const observer = new ResizeObserver(([entry]) =>
-      setSize(
-        Math.max(1, Math.min(5, Math.floor(entry.contentRect.height / 76))),
-      ),
-    );
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, []);
-
   const range = useMemo(() => {
     if (mode === "oggi") return { from: today, to: today };
     if (mode === "ieri") {
@@ -120,24 +101,32 @@ export function AdminOverview({
     return { from: start, to: end };
   }, [mode, from, to, today]);
 
-  const scoped = useMemo(() => {
-    return data.bookings.filter((row) => {
-      if (row.status === "cancelled") return false;
-      const day = bookingDay(row, data.tours);
-      return day >= range.from && day <= range.to;
-    });
-  }, [data.bookings, data.tours, range.from, range.to]);
+  const toursBySlug = useMemo(() => new Map(data.tours.map((tour) => [tour.slug, tour])), [data.tours]);
+  const slotsByTour = useMemo(() => new Map(
+    data.tours.map((tour) => [tour.slug, new Map(tour.slots.map((slot) => [slot.id, slot]))]),
+  ), [data.tours]);
+  const scoped = useMemo(() => data.bookings.filter((row) => {
+    if (row.status === "cancelled") return false;
+    const day = pragueLocal(slotsByTour.get(row.tourSlug)?.get(row.slotId)?.startsAt || row.createdAt).slice(0, 10);
+    return day >= range.from && day <= range.to;
+  }), [data.bookings, slotsByTour, range.from, range.to]);
 
   const collected = scoped.filter((row) => amountPaid(row) > 0),
     outstanding = scoped.filter((row) => row.totalCents > amountPaid(row));
-  const todayArrivals = bookingsReceivedOn(data.bookings, today)
-    .slice()
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const todayArrivals = bookingsReceivedOn(data.bookings, today).length;
+  const recent = useMemo(() => data.bookings.slice()
+    .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
+    .slice(0, 10), [data.bookings]);
+  const bookingLink = (payment?: string) => {
+    const query = new URLSearchParams({ status: "active", from: range.from, to: range.to });
+    if (payment) query.set("payment", payment);
+    return `/admin/prenotazioni?${query}`;
+  };
   const rows = data.inquiries
       .slice()
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
     pending = rows.filter((row) => row.status === "new").length;
-  const pages = Math.max(1, Math.ceil(rows.length / size)),
+  const pages = Math.max(1, Math.ceil(rows.length / REQUESTS_PER_PAGE)),
     current = Math.min(page, pages - 1),
     inquiry = rows.find((row) => row.id === selected);
   const departures = data.tours
@@ -158,7 +147,7 @@ export function AdminOverview({
       tone: css.blue,
       values: [{ currency: "", text: String(scoped.length) }],
       note: "Escluse le cancellazioni",
-      href: "/admin/prenotazioni",
+      href: bookingLink(),
     },
     {
       label: "Vendite",
@@ -166,7 +155,7 @@ export function AdminOverview({
       tone: css.orange,
       values: money(scoped),
       note: "Totale nel periodo filtrato",
-      href: "/admin/prenotazioni",
+      href: bookingLink(),
     },
     {
       label: "Incassato",
@@ -174,7 +163,7 @@ export function AdminOverview({
       tone: css.green,
       values: money(collected, amountPaid),
       note: `${collected.length} prenotazioni con incassi`,
-      href: "/admin/prenotazioni",
+      href: bookingLink("collected"),
     },
     {
       label: "Da incassare",
@@ -182,7 +171,7 @@ export function AdminOverview({
       tone: css.amber,
       values: money(outstanding, (row) => row.totalCents - amountPaid(row)),
       note: `${outstanding.length} prenotazioni da saldare`,
-      href: "/admin/prenotazioni",
+      href: bookingLink("outstanding"),
     },
   ];
 
@@ -213,9 +202,11 @@ export function AdminOverview({
           <input
             type="date"
             className={css.filterDate}
-            value={mode === "range" ? from : range.from}
+            value={range.from}
             onChange={(e) => {
+              if (!e.target.value) return;
               setFrom(e.target.value);
+              setTo(e.target.value > range.to ? e.target.value : range.to);
               setMode("range");
             }}
           />
@@ -225,9 +216,11 @@ export function AdminOverview({
           <input
             type="date"
             className={css.filterDate}
-            value={mode === "range" ? to : range.to}
+            value={range.to}
             min={mode === "range" ? from : range.from}
             onChange={(e) => {
+              if (!e.target.value) return;
+              setFrom(e.target.value < range.from ? e.target.value : range.from);
               setTo(e.target.value);
               setMode("range");
             }}
@@ -270,22 +263,25 @@ export function AdminOverview({
                 <span className={`${css.metricIcon} ${css.blue}`}>
                   <Ticket size={17} />
                 </span>
-                <h2>Ricevute oggi</h2>
+                <h2>Ultime prenotazioni</h2>
               </div>
               <Link href="/admin/prenotazioni" aria-label="Apri tutte le prenotazioni">
                 <ArrowUpRight size={16} />
               </Link>
             </header>
-            <p className={css.newBookingsCount}>{todayArrivals.length} prenotazioni inserite oggi</p>
-            {todayArrivals.length ? (
+            <p className={css.newBookingsCount}>{todayArrivals} prenotazioni inserite oggi</p>
+            {recent.length ? (
               <ul className={css.newBookingsList}>
-                {todayArrivals.map((booking) => {
-                  const tour = data.tours.find((row) => row.slug === booking.tourSlug);
-                  const departure = tour?.slots.find((row) => row.id === booking.slotId);
+                {recent.map((booking) => {
+                  const tour = toursBySlug.get(booking.tourSlug);
+                  const departure = slotsByTour.get(booking.tourSlug)?.get(booking.slotId);
                   return (
-                    <li key={booking.id}>
-                      <Link href={`/admin/prenotazioni/${booking.pnr}`}>
-                        <strong>{booking.name}</strong>
+                    <li key={booking.id} className={booking.staffRead ? undefined : css.unreadBooking}>
+                      <Link href={`/admin/prenotazioni/${booking.pnr}`} prefetch={false}>
+                        <span className={css.bookingName}>
+                          {booking.name}
+                          {!booking.staffRead && <span className="sr-only"> (non letta)</span>}
+                        </span>
                         <span>{tour?.title || booking.tourSlug} · {booking.pnr}</span>
                         <small>
                           Inserita {date(booking.createdAt)}
@@ -293,12 +289,23 @@ export function AdminOverview({
                           {booking.status === "cancelled" ? " · annullata/scaduta" : ""}
                         </small>
                       </Link>
+                      {booking.staffRead && (
+                        <button
+                          type="button"
+                          className={css.markUnread}
+                          disabled={busy}
+                          aria-label={`Non letto: prenotazione ${booking.pnr}`}
+                          onClick={() => void markBookingUnread(booking.pnr)}
+                        >
+                          Non letto
+                        </button>
+                      )}
                     </li>
                   );
                 })}
               </ul>
             ) : (
-              <p className={css.empty}>Nessuna prenotazione ricevuta oggi</p>
+              <p className={css.empty}>Nessuna prenotazione ricevuta</p>
             )}
           </section>
           <section className={`${css.card} ${css.departures}`}>
@@ -356,49 +363,6 @@ export function AdminOverview({
               )}
             </div>
           </section>
-          <section className={`${css.card} ${css.shortcuts}`}>
-            <header>
-              <h2>Accessi rapidi</h2>
-              <p>Le operazioni di ogni giorno</p>
-            </header>
-            <div className={css.shortcutGrid}>
-              {[
-                {
-                  label: "Nuova prenotazione",
-                  icon: Plus,
-                  href: "/admin/prenotazioni/nuova",
-                  note: "Inserisci una prenotazione",
-                },
-                {
-                  label: "Calendario",
-                  icon: CalendarDays,
-                  href: "/admin/calendario",
-                  note: "Partenze e disponibilità",
-                },
-                {
-                  label: "Email",
-                  icon: Mail,
-                  href: "/admin/pre-tour",
-                  note: `${data.jobs.filter((job) => job.status === "queued").length} invii in coda`,
-                },
-                {
-                  label: "Richieste",
-                  icon: Inbox,
-                  href: "/admin/richieste",
-                  note: `${pending} da gestire`,
-                },
-              ].map((link) => (
-                <Link key={link.href} href={link.href}>
-                  <link.icon size={17} />
-                  <div>
-                    <strong>{link.label}</strong>
-                    <span>{link.note}</span>
-                  </div>
-                  <ArrowUpRight size={12} />
-                </Link>
-              ))}
-            </div>
-          </section>
         </aside>
         <section className={`${css.card} ${css.requests}`}>
           <header className={css.cardHeader}>
@@ -417,9 +381,9 @@ export function AdminOverview({
               Vedi tutte <ArrowUpRight size={14} />
             </Link>
           </header>
-          <div ref={list} className={css.requestList}>
+          <div className={css.requestList}>
             {rows.length ? (
-              rows.slice(current * size, (current + 1) * size).map((row) => (
+              rows.slice(current * REQUESTS_PER_PAGE, (current + 1) * REQUESTS_PER_PAGE).map((row) => (
                 <button
                   type="button"
                   key={row.id}
@@ -451,7 +415,7 @@ export function AdminOverview({
           <footer className={css.cardFooter}>
             <span>
               {rows.length
-                ? `${current * size + 1}–${Math.min((current + 1) * size, rows.length)} di ${rows.length} richieste`
+                ? `${current * REQUESTS_PER_PAGE + 1}–${Math.min((current + 1) * REQUESTS_PER_PAGE, rows.length)} di ${rows.length} richieste`
                 : "Tutto aggiornato"}
             </span>
             <div>
@@ -478,52 +442,13 @@ export function AdminOverview({
         </section>
       </div>
       {inquiry && (
-        <RecordDrawer
-          title={inquiry.name}
-          subtitle="Richiesta dal sito"
+        <InquiryDrawer
+          item={inquiry}
+          busy={busy}
           close={() => setSelected(null)}
-          locked={busy}
-        >
-          <dl className={recordsCss.facts}>
-            <div>
-              <dt>Email</dt>
-              <dd>{inquiry.email}</dd>
-            </div>
-            <div>
-              <dt>Telefono</dt>
-              <dd>{inquiry.phone || "Non indicato"}</dd>
-            </div>
-            <div>
-              <dt>Tipologia</dt>
-              <dd>{inquiry.type}</dd>
-            </div>
-            <div>
-              <dt>Ricevuta</dt>
-              <dd>{date(inquiry.createdAt)}</dd>
-            </div>
-          </dl>
-          <label className={recordsCss.message}>
-            Messaggio
-            <textarea readOnly value={inquiry.message} />
-          </label>
-          <footer className={recordsCss.drawerFooter}>
-            <button
-              type="button"
-              className="button-primary"
-              disabled={busy}
-              onClick={() =>
-                void updateInquiry(
-                  inquiry.id,
-                  inquiry.status === "new" ? "handled" : "new",
-                )
-              }
-            >
-              {inquiry.status === "new"
-                ? "Segna come gestita"
-                : "Riapri richiesta"}
-            </button>
-          </footer>
-        </RecordDrawer>
+          update={updateInquiry}
+          remove={removeInquiry}
+        />
       )}
     </div>
   );

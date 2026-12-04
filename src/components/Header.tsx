@@ -27,7 +27,11 @@ export async function Header() {
         );
       }
       const parentHref = canonicalPath(item.href);
-      const showParentInSubmenu = !item.children.some(
+      const useful = parentHref === "/informazioni-utili";
+      const children = useful
+        ? item.children.filter((child) => canonicalPath(child.href) !== parentHref)
+        : item.children;
+      const showParentInSubmenu = (!useful || mobile) && !children.some(
         (child) => canonicalPath(child.href) === parentHref,
       );
       return (
@@ -42,7 +46,7 @@ export async function Header() {
               {item.label}
             </Link>
           )}
-          {item.children.map((child) => (
+          {children.map((child) => (
             <Link
               key={child.href}
               href={canonicalPath(child.href)}

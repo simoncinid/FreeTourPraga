@@ -5,7 +5,7 @@ import { publicPage } from "@/lib/platform/public";
 import { SectionBlocks } from "@/components/SectionBlocks";
 import type { Metadata } from "next";
 import Link from "next/link";
-import { publicSiteContent } from "@/lib/platform/public";
+import { publicGuideCards, publicSiteContent } from "@/lib/platform/public";
 import { BlogGuideList } from "@/components/BlogGuideList";
 import ui from "@/components/public-ui.module.css";
 
@@ -45,7 +45,8 @@ export default async function Page() {
           blocks={page?.contentBlocks}
         />
         <BlogGuideList
-          items={c.gallery.filter((item) => item.channel === "useful")}
+          items={publicGuideCards(c.gallery, "useful")}
+          singleRow
         />
         <div className={ui.usefulActions}>
           <Link href="/faq" className="button-primary">

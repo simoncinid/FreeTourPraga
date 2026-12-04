@@ -22,7 +22,6 @@ export function AccessForm() {
           const d = await r.json();
           if (!r.ok) throw Error(d.error);
           router.replace("/admin");
-          router.refresh();
         } catch (e) {
           setMessage(e instanceof Error ? e.message : "Errore connessione");
         } finally {

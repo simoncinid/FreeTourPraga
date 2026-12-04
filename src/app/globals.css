@@ -542,25 +542,6 @@ footer.border-primary {
   color: var(--muted);
 }
 
-.hero-overlay {
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  pointer-events: none;
-  /* Estrema sinistra più forte, poi soft verso dx (+~2cm rispetto a prima) */
-  background: linear-gradient(
-    90deg,
-    rgba(4, 28, 54, 0.97) 0%,
-    rgba(4, 28, 54, 0.9) 18%,
-    rgba(4, 28, 54, 0.72) 34%,
-    rgba(4, 28, 54, 0.5) 48%,
-    rgba(4, 28, 54, 0.32) 58%,
-    rgba(4, 28, 54, 0.14) 76%,
-    rgba(4, 28, 54, 0.04) 92%,
-    rgba(4, 28, 54, 0) 100%
-  );
-}
-
 .hero-image {
   min-height: 520px;
   background-image:

@@ -259,7 +259,7 @@ export function ExperienceRotator({
         >
           {group.items.map((item) =>
             "tour" in item ? (
-              <TourCard key={item.title} tour={item.tour} title={item.title} />
+              <TourCard key={item.title} tour={item.tour} title={item.title} loadAvailability />
             ) : (
               <Link
                 key={item.title}

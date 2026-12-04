@@ -1,30 +1,18 @@
 "use client";
-import { TourSettingsEditor } from "./TourSettingsEditor";
-import { TourVisualEditor } from "./TourVisualEditor";
 import { AdminOverview } from "./AdminOverview";
 import { InquiriesManager } from "./InquiriesManager";
-import { AdminEmailCenter } from "./AdminEmailCenter";
 import { AdminNotice } from "./AdminNotice";
 import { RichTextEditor } from "./RichTextEditor";
 // import { TourCardEditor } from "./TourCardEditor";
 import { sampleParagraph, samplePhotos } from "@/lib/content-placeholders";
-import { AdminTourList } from "./AdminTourList";
 import { SlotDatePicker } from "./SlotDatePicker";
 import { Pencil } from "lucide-react";
 import { jsonEqual } from "@/lib/json-equal";
 import { categoriesFor } from "@/lib/participant-pricing";
-import { OperationalCalendar } from "./OperationalCalendar";
-import { ChangeHistory } from "./ChangeHistory";
-import { SupportTickets } from "./SupportTickets";
-import { StaffAccounts } from "./StaffAccounts";
-import { AffiliatesSection } from "./AffiliatesSection";
-import { PartnersManager } from "./PartnersManager";
-import { TourCommercialEditor } from "./TourCommercialEditor";
-import { TourOperationsEditor } from "./TourOperationsEditor";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 // import { TourGalleryEditor } from "./TourGalleryEditor";
 import { tourGalleryImages } from "@/lib/tour-gallery";
-import { ContentWorkspace } from "./ContentWorkspace";
 import { FormatToolProvider } from "./FormatTool";
 import type { SiteContent } from "@/lib/platform/content";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -78,6 +66,61 @@ import { PriceInput } from "./PriceInput";
 import { amountPaid, bookingLabels, bookingState, paymentLabels, paymentState } from "@/lib/platform/booking-states";
 import { formatMoney } from "@/lib/format";
 import { blockEnterSubmit } from "@/lib/form-guards";
+const loadingSection = () => <p role="status" className="p-4">Caricamento sezione…</p>;
+
+const TourSettingsEditor = dynamic(
+  () => import("./TourSettingsEditor").then((module) => module.TourSettingsEditor),
+  { loading: loadingSection },
+);
+const TourVisualEditor = dynamic(
+  () => import("./TourVisualEditor").then((module) => module.TourVisualEditor),
+  { loading: loadingSection },
+);
+const AdminEmailCenter = dynamic(
+  () => import("./AdminEmailCenter").then((module) => module.AdminEmailCenter),
+  { loading: loadingSection },
+);
+const AdminTourList = dynamic(
+  () => import("./AdminTourList").then((module) => module.AdminTourList),
+  { loading: loadingSection },
+);
+const OperationalCalendar = dynamic(
+  () => import("./OperationalCalendar").then((module) => module.OperationalCalendar),
+  { loading: loadingSection },
+);
+const ChangeHistory = dynamic(
+  () => import("./ChangeHistory").then((module) => module.ChangeHistory),
+  { loading: loadingSection },
+);
+const SupportTickets = dynamic(
+  () => import("./SupportTickets").then((module) => module.SupportTickets),
+  { loading: loadingSection },
+);
+const StaffAccounts = dynamic(
+  () => import("./StaffAccounts").then((module) => module.StaffAccounts),
+  { loading: loadingSection },
+);
+const AffiliatesSection = dynamic(
+  () => import("./AffiliatesSection").then((module) => module.AffiliatesSection),
+  { loading: loadingSection },
+);
+const PartnersManager = dynamic(
+  () => import("./PartnersManager").then((module) => module.PartnersManager),
+  { loading: loadingSection },
+);
+const TourCommercialEditor = dynamic(
+  () => import("./TourCommercialEditor").then((module) => module.TourCommercialEditor),
+  { loading: loadingSection },
+);
+const TourOperationsEditor = dynamic(
+  () => import("./TourOperationsEditor").then((module) => module.TourOperationsEditor),
+  { loading: loadingSection },
+);
+const ContentWorkspace = dynamic(
+  () => import("./ContentWorkspace").then((module) => module.ContentWorkspace),
+  { loading: loadingSection },
+);
+
 type Data = Omit<PlatformState, "orders" | "rateLimits" | "events"> & {
   role: string;
   staffUsers?: StaffPublic[];
@@ -606,13 +649,6 @@ export function AdminWorkspace() {
     [message, setMessage] = useState(""),
     [busy, setBusy] = useState(false),
     [search, setSearch] = useState(""),
-    [tourFilter, setTourFilter] = useState(""),
-    [fromDate, setFromDate] = useState(""),
-    [toDate, setToDate] = useState(""),
-    [paymentFilter, setPaymentFilter] = useState(""),
-    [affiliateFilter, setAffiliateFilter] = useState(
-      () => searchParams.get("affiliate") || "",
-    ),
     [affiliateModal, setAffiliateModal] = useState<"new" | Affiliate | null>(
       null,
     ),
@@ -649,17 +685,31 @@ export function AdminWorkspace() {
     [calendarHistoryOpen, setCalendarHistoryOpen] = useState(false);
   const tourCreateDialog = useRef<HTMLDialogElement>(null);
   const desktopEditorBlocked = adminMobile && desktopEditorSections.has(section);
-  useEffect(() => {
-    const next = searchParams.get("affiliate") || "";
-    setAffiliateFilter(next);
-  }, [searchParams]);
+  const tourFilter = searchParams.get("tour") || "";
+  const fromDate = searchParams.get("from") || "";
+  const toDate = searchParams.get("to") || "";
+  const paymentFilter = searchParams.get("payment") || "";
+  const statusFilter = searchParams.get("status") || "";
+  const affiliateFilter = searchParams.get("affiliate") || "";
+
+  function setBookingFilters(changes: Record<string, string>) {
+    const url = new URL(window.location.href);
+    for (const [key, value] of Object.entries(changes)) {
+      if (value) url.searchParams.set(key, value);
+      else url.searchParams.delete(key);
+    }
+    window.history.replaceState(null, "", url);
+    setExpandedBookingSlots({});
+  }
+
   useEffect(() => {
     if (section !== "contenuti" || detail === "articoli") setContentChrome(null);
   }, [section, detail]);
   useEffect(() => {
     setMobileMenuOpen(false);
     setExpandedBookingSlots({});
-    setBookingsFiltersOpen(false);
+    if (section !== "prenotazioni") setSearch("");
+    setBookingsFiltersOpen(section === "prenotazioni" && Boolean(window.location.search));
     setTourCreateOpen(false);
   }, [section, detail]);
   useEffect(() => {
@@ -763,6 +813,40 @@ export function AdminWorkspace() {
       setBusy(false);
     }
   }
+  const booking = section === "prenotazioni" && detail
+    ? data?.bookings.find((row) => row.pnr === detail)
+    : undefined;
+  const bookingPnr = booking?.pnr;
+  const bookingRead = booking?.staffRead;
+  const readRequests = useRef(new Set<string>());
+  const setBookingRead = useCallback(async (pnr: string, read: boolean) => {
+    if (readRequests.current.has(pnr)) return;
+    readRequests.current.add(pnr);
+    try {
+      const response = await fetch("/api/platform/admin/booking-read", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ pnr, read }),
+      });
+      if (!response.ok) throw new Error("Impossibile aggiornare lo stato di lettura.");
+      setData((current) => current && ({
+        ...current,
+        bookings: current.bookings.map((item) =>
+          item.pnr === pnr ? { ...item, staffRead: read } : item,
+        ),
+      }));
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Impossibile aggiornare lo stato di lettura.");
+    } finally {
+      readRequests.current.delete(pnr);
+    }
+  }, []);
+  useEffect(() => {
+    if (bookingPnr && !bookingRead) void setBookingRead(bookingPnr, true);
+  }, [bookingPnr, bookingRead, setBookingRead]);
+
+  const updateInquiry = (id: string, status: string) => mutate("inquiry", { id, status }, "PATCH");
+  const removeInquiry = (id: string) => mutate("inquiry", { id }, "DELETE");
   if (!data)
     return (
       <section className="section container-page">
@@ -776,21 +860,24 @@ export function AdminWorkspace() {
     const day = new Date(`${today}T12:00:00Z`);
     day.setUTCDate(day.getUTCDate() + offset);
     const selected = day.toISOString().slice(0, 10);
-    setFromDate(selected);
-    setToDate(selected);
+    setBookingFilters({ from: selected, to: selected });
   };
-  const filtered = data.bookings.filter((b) => {
-    const departure = slot(b);
-    const date = departure ? pragueLocal(departure.startsAt).slice(0, 10) : "";
+  const showBookingList = section === "prenotazioni" && !booking && detail !== "nuova";
+  const filtered = showBookingList ? data.bookings.filter((b) => {
+    const date = fromDate || toDate ? pragueLocal(slot(b)?.startsAt || b.createdAt).slice(0, 10) : "";
+    const paymentMatches = paymentFilter === "collected" ? amountPaid(b) > 0
+      : paymentFilter === "outstanding" ? b.totalCents > amountPaid(b)
+      : !paymentFilter || paymentState(b) === paymentFilter;
     return (!tourFilter || b.tourSlug === tourFilter) &&
-      (!fromDate || (date && date >= fromDate)) &&
-      (!toDate || (date && date <= toDate)) &&
-      (!paymentFilter || paymentState(b) === paymentFilter) &&
+      (!fromDate || date >= fromDate) &&
+      (!toDate || date <= toDate) &&
+      (!statusFilter || (statusFilter === "active" ? b.status !== "cancelled" : bookingState(b.status) === statusFilter)) &&
+      paymentMatches &&
       (!affiliateFilter || b.affiliateCode === affiliateFilter) &&
-      [b.name, b.pnr, b.email, b.phone, b.source, b.affiliateCode]
-        .join(" ").toLowerCase().includes(search.toLowerCase());
-  });
-  const bookingsSorted = filtered.slice().sort((a, b) => {
+      (!search || [b.name, b.pnr, b.email, b.phone, b.source, b.affiliateCode]
+        .join(" ").toLowerCase().includes(search.toLowerCase()));
+  }) : [];
+  const bookingsSorted = filtered.sort((a, b) => {
     const aStart = slot(a)?.startsAt ?? "";
     const bStart = slot(b)?.startsAt ?? "";
     if (!aStart && !bStart) return 0;
@@ -1125,7 +1212,6 @@ export function AdminWorkspace() {
       })}
     </div>
   );
-  const booking = detail ? data.bookings.find((b) => b.pnr === detail) : null;
   const logout = async () => {
     await fetch("/api/platform/logout", { method: "POST" });
     router.replace("/accesso");
@@ -1510,9 +1596,9 @@ export function AdminWorkspace() {
                   data={data}
                   busy={busy}
                   filterSlot={overviewFilterSlot}
-                  updateInquiry={(id, status) =>
-                    mutate("inquiry", { id, status }, "PATCH")
-                  }
+                  updateInquiry={updateInquiry}
+                  removeInquiry={removeInquiry}
+                  markBookingUnread={(pnr) => setBookingRead(pnr, false)}
                 />
               )}
               {section === "prenotazioni" &&
@@ -1546,7 +1632,7 @@ export function AdminWorkspace() {
                   <div className="bookings-workspace">
                     <details
                       className="bookings-filters card mb-3"
-                      open={adminMobile ? bookingsFiltersOpen : true}
+                      open={!adminMobile || bookingsFiltersOpen}
                       onToggle={(e) => {
                         if (adminMobile)
                           setBookingsFiltersOpen(e.currentTarget.open);
@@ -1569,7 +1655,7 @@ export function AdminWorkspace() {
                           <select
                             className="text-input"
                             value={tourFilter}
-                            onChange={(e) => setTourFilter(e.target.value)}
+                            onChange={(e) => setBookingFilters({ tour: e.target.value })}
                           >
                             <option value="">Tutti i tour</option>
                             {data.tours.map((t) => (
@@ -1584,14 +1670,7 @@ export function AdminWorkspace() {
                           <select
                             className="text-input"
                             value={affiliateFilter}
-                            onChange={(e) => {
-                              const value = e.target.value;
-                              setAffiliateFilter(value);
-                              const url = value
-                                ? `/admin/prenotazioni?affiliate=${encodeURIComponent(value)}`
-                                : "/admin/prenotazioni";
-                              router.replace(url);
-                            }}
+                            onChange={(e) => setBookingFilters({ affiliate: e.target.value })}
                           >
                             <option value="">Tutti gli affiliati</option>
                             {data.affiliates.map((a) => (
@@ -1602,22 +1681,34 @@ export function AdminWorkspace() {
                           </select>
                         </label>
                         <label>
-                          Stato pagamento
-                          <select className="text-input" value={paymentFilter} onChange={(event) => {
-                            setPaymentFilter(event.target.value);
+                          Stato prenotazione
+                          <select className="text-input" value={statusFilter} onChange={(event) => {
+                            setBookingFilters({ status: event.target.value });
                           }}>
                             <option value="">Tutti gli stati</option>
+                            <option value="active">Attive</option>
+                            {Object.entries(bookingLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                          </select>
+                        </label>
+                        <label>
+                          Stato pagamento
+                          <select className="text-input" value={paymentFilter} onChange={(event) => {
+                            setBookingFilters({ payment: event.target.value });
+                          }}>
+                            <option value="">Tutti gli stati</option>
+                            <option value="collected">Incassato (anche parziale)</option>
+                            <option value="outstanding">Da incassare</option>
                             {Object.entries(paymentLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                           </select>
                         </label>
-                        <Field label="Dal" type="date" value={fromDate} onChange={setFromDate} />
-                        <Field label="Al" type="date" value={toDate} onChange={setToDate} />
+                        <Field label="Dal" type="date" value={fromDate} onChange={(from) => setBookingFilters({ from })} />
+                        <Field label="Al" type="date" value={toDate} onChange={(to) => setBookingFilters({ to })} />
                       </div>
                       <div className="bookings-date-range flex flex-wrap items-end gap-2 px-3 pt-2 pb-3">
                         {([[0, "Oggi"], [-1, "Ieri"], [1, "Domani"]] as const).map(([offset, label]) => (
                           <button key={label} type="button" className="button-secondary" onClick={() => selectDatePreset(offset)}>{label}</button>
                         ))}
-                        {(fromDate || toDate) && <button type="button" className="button-secondary" onClick={() => { setFromDate(""); setToDate(""); }}>Azzera intervallo</button>}
+                        {(fromDate || toDate) && <button type="button" className="button-secondary" onClick={() => setBookingFilters({ from: "", to: "" })}>Azzera intervallo</button>}
                         <div className="bookings-date-range-actions">
                           <Link
                             className="button-primary"
@@ -1877,9 +1968,8 @@ export function AdminWorkspace() {
                 <InquiriesManager
                   inquiries={data.inquiries}
                   busy={busy}
-                  update={(id, status) =>
-                    mutate("inquiry", { id, status }, "PATCH")
-                  }
+                  update={updateInquiry}
+                  remove={removeInquiry}
                 />
               )}
               {section === "report" && (

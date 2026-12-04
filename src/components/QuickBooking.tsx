@@ -32,16 +32,30 @@ const dayFormatter = new Intl.DateTimeFormat("en-CA", {
 });
 const dayKey = (value: string) => dayFormatter.format(new Date(value));
 
+async function fetchTour(slug: string, signal?: AbortSignal): Promise<Tour> {
+  const response = await fetch(`/api/platform/catalog?tour=${encodeURIComponent(slug)}`, {
+    cache: "no-store",
+    signal,
+  });
+  if (!response.ok) throw new Error("Non riusciamo a verificare i posti. Riprova tra poco.");
+  const { tours } = await response.json() as { tours: Tour[] };
+  const tour = tours[0];
+  if (!tour) throw new Error("Tour non disponibile.");
+  return tour;
+}
+
 export function QuickBooking({
   tour,
   onClose,
   inline = false,
   sheet = false,
+  loadAvailability = false,
 }: {
   tour: Tour;
   onClose: () => void;
   inline?: boolean;
   sheet?: boolean;
+  loadAvailability?: boolean;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -63,6 +77,23 @@ export function QuickBooking({
     quantity: quantities[c.id] ?? 0,
   }));
   const [error, setError] = useState("");
+  const [availabilityStatus, setAvailabilityStatus] = useState<"loading" | "ready" | "error">(
+    loadAvailability ? "loading" : "ready",
+  );
+  const [availabilityAttempt, setAvailabilityAttempt] = useState(0);
+  useEffect(() => {
+    if (!loadAvailability) return;
+    const controller = new AbortController();
+    fetchTour(tour.slug, controller.signal).then((fresh) => {
+      if (controller.signal.aborted) return;
+      setCurrentTour(fresh);
+      setAvailabilityStatus("ready");
+    }).catch(() => {
+      if (!controller.signal.aborted) setAvailabilityStatus("error");
+    });
+    return () => controller.abort();
+  }, [tour.slug, loadAvailability, availabilityAttempt]);
+
   const [busy, setBusy] = useState(false);
   const [openedAt] = useState(() => Date.now());
   const slots = useMemo(
@@ -127,21 +158,10 @@ export function QuickBooking({
     setBusy(true);
     setError("");
     try {
-      const response = await fetch("/api/platform/catalog", {
-        cache: "no-store",
-      });
-      if (!response.ok)
-        throw new Error(
-          "Non riusciamo a verificare i posti. Riprova tra poco.",
-        );
-      const data = await response.json();
-      const fresh: Tour | undefined = data.tours?.find(
-        (item: Tour) => item.slug === tour.slug,
-      );
-      const freshSlot = fresh?.slots.find((slot) => slot.id === slotId);
-      if (fresh) setCurrentTour(fresh);
+      const fresh = await fetchTour(tour.slug);
+      const freshSlot = fresh.slots.find((slot) => slot.id === slotId);
+      setCurrentTour(fresh);
       if (
-        !fresh ||
         fresh.operationalReviewRequired ||
         !freshSlot ||
         Date.parse(freshSlot.startsAt) <= openedAt ||
@@ -210,7 +230,17 @@ export function QuickBooking({
           </button>
         )}
       </header>
-      {!slots.length ? (
+      {availabilityStatus === "loading" ? (
+        <p className="quick-booking-empty" role="status">Caricamento disponibilità…</p>
+      ) : availabilityStatus === "error" ? (
+        <div className="quick-booking-empty">
+          <p role="alert">Non riusciamo a verificare i posti.</p>
+          <button type="button" className="button-secondary" onClick={() => {
+            setAvailabilityStatus("loading");
+            setAvailabilityAttempt((attempt) => attempt + 1);
+          }}>Riprova</button>
+        </div>
+      ) : !slots.length ? (
         <div className="quick-booking-empty">
           <p>Al momento non ci sono partenze prenotabili per questo tour.</p>
           <Link href="/contatti" className="button-primary">

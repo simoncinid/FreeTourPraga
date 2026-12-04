@@ -291,31 +291,10 @@
   color: #66839b;
 }
 .side {
-  display: contents;
-}
-.newBookings {
-  grid-column: 1;
-  grid-row: 1;
-}
-.departures {
-  grid-column: 1;
-  grid-row: 2;
-}
-.shortcuts {
-  grid-column: 2;
-  grid-row: 2;
-}
-.requests {
-  grid-column: 2;
-  grid-row: 1;
-  display: flex;
-  flex-direction: column;
-  align-self: start;
-  max-height: min(520px, 62vh);
-}
-.side {
+  display: grid;
   align-content: start;
-  min-height: 0;
+  gap: 18px;
+  min-width: 0;
 }
 .newBookings {
   display: flex;
@@ -329,26 +308,38 @@
 }
 .newBookingsList {
   min-height: 0;
-  max-height: min(180px, 26vh);
+  max-height: min(320px, 40vh);
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
   padding: 4px 18px 12px;
+}
+.newBookingsList li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.markUnread {
+  flex-shrink: 0;
+  padding: 5px 8px;
+  border: 1px solid #dce4ec;
+  border-radius: 6px;
+  color: #385871;
+  font-size: 11px;
+}
+.markUnread:hover {
+  background: #f0f5fa;
 }
 .newBookingsList li + li {
   border-top: 1px solid #edf1f5;
 }
 .newBookingsList a {
   display: grid;
+  min-width: 0;
+  flex: 1;
   gap: 2px;
   padding: 8px 0;
-}
-.newBookingsList strong {
-  overflow: hidden;
-  color: #29485f;
-  font-size: 12px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .newBookingsList span,
 .newBookingsList small {
@@ -360,6 +351,13 @@
 }
 .newBookingsList small {
   color: #91a0ae;
+}
+.newBookingsList .bookingName {
+  color: #29485f;
+  font-size: 13px;
+}
+.unreadBooking a {
+  font-weight: 700;
 }
 .newBookings .empty {
   padding: 4px 18px 16px;
@@ -426,61 +424,6 @@
   color: #9dafbe;
   flex-shrink: 0;
 }
-.shortcuts {
-  padding: 16px 18px;
-}
-.shortcuts header p {
-  font-size: 10px;
-  color: #91a3b3;
-  margin-top: 4px;
-}
-.shortcutGrid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-  margin-top: 13px;
-}
-.shortcutGrid a {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  padding: 11px 9px;
-  border: 1px solid #e6edf4;
-  border-radius: 8px;
-  min-width: 0;
-}
-.shortcutGrid a:hover {
-  background: #f7faff;
-  border-color: #c9d9e9;
-}
-.shortcutGrid a > svg:first-child {
-  color: #7291ab;
-  flex-shrink: 0;
-}
-.shortcutGrid a > svg:last-child {
-  color: #9bafbf;
-  margin-left: auto;
-  flex-shrink: 0;
-}
-.shortcutGrid a > div {
-  min-width: 0;
-}
-.shortcutGrid strong {
-  display: block;
-  font-size: 10px;
-  color: #385871;
-  font-weight: 500;
-  white-space: nowrap;
-}
-.shortcutGrid span {
-  display: block;
-  font-size: 9px;
-  color: #9aabba;
-  margin-top: 3px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 .empty {
   height: 100%;
   display: flex;
@@ -504,17 +447,6 @@
   }
   .panels {
     grid-template-columns: minmax(0, 1fr);
-  }
-  .side {
-    display: grid;
-    grid-template-rows: auto auto auto;
-  }
-  .newBookings,
-  .departures,
-  .shortcuts,
-  .requests {
-    grid-column: auto;
-    grid-row: auto;
   }
   .newBookings {
     min-height: 200px;

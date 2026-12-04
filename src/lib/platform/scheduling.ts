@@ -34,8 +34,7 @@ export function baseScheduleCapacity(tour: CatalogTour, date: string, time: stri
 export function onBaseSchedule(tour: CatalogTour, date: string, time: string) {
   return baseScheduleCapacity(tour, date, time) !== undefined;
 }
-function isLegacyTourClosed(tour: CatalogTour, startsAt: string) {
-  const local = pragueLocal(startsAt);
+function isLegacyTourClosed(tour: CatalogTour, local: string) {
   const date = local.slice(0, 10);
   const time = local.slice(11, 16);
   if (
@@ -60,12 +59,25 @@ export function reconcileRemovedClosures(
     }
   }
 }
+function hasLegacyClosures(tour: CatalogTour) {
+  return Boolean(tour.closures?.length || tour.annualClosures?.length);
+}
+
 export function isTourClosed(tour: CatalogTour, startsAt: string) {
+  return isTourClosedAt(tour, startsAt, orderedCalendarRules(tour.calendarRules));
+}
+
+function isTourClosedAt(
+  tour: CatalogTour,
+  startsAt: string,
+  rules: ReturnType<typeof orderedCalendarRules>,
+) {
+  const legacy = hasLegacyClosures(tour);
+  if (!legacy && !rules.length) return false;
   const local = pragueLocal(startsAt);
-  let closed = isLegacyTourClosed(tour, startsAt);
-  for (const rule of orderedCalendarRules(tour.calendarRules)) {
-    const date = local.slice(0, 10),
-      time = local.slice(11, 16);
+  let closed = legacy && isLegacyTourClosed(tour, local);
+  const date = local.slice(0, 10), time = local.slice(11, 16);
+  for (const rule of rules) {
     if (
       date >= rule.from &&
       date <= rule.to &&
@@ -78,18 +90,32 @@ export function isTourClosed(tour: CatalogTour, startsAt: string) {
   }
   return closed;
 }
+function applyTourCalendarRules(tour: CatalogTour) {
+  const localStarts = new Map<string, string>();
+  for (const rule of orderedCalendarRules(tour.calendarRules)) {
+    applyCalendarRule(tour, rule, (startsAt) => {
+      const known = localStarts.get(startsAt);
+      if (known) return known;
+      const local = pragueLocal(startsAt);
+      localStarts.set(startsAt, local);
+      return local;
+    });
+  }
+}
+
 /** Deterministic IDs keep reservations stable across reads and schedule refreshes. */
 export function generateScheduledSlots(
   tour: CatalogTour,
   now = Date.now(),
   bookedSlots?: ReadonlySet<string>,
 ) {
-  for (const slot of tour.slots)
-    if (isLegacyTourClosed(tour, slot.startsAt)) slot.closed = true;
+  if (hasLegacyClosures(tour)) {
+    for (const slot of tour.slots)
+      if (isLegacyTourClosed(tour, pragueLocal(slot.startsAt))) slot.closed = true;
+  }
   const schedules = weeklySchedules(tour);
   if (!schedules.length) {
-    for (const rule of orderedCalendarRules(tour.calendarRules))
-      applyCalendarRule(tour, rule);
+    applyTourCalendarRules(tour);
     return;
   }
   const today = pragueLocal(new Date(now).toISOString()).slice(0, 10);
@@ -131,8 +157,7 @@ export function generateScheduledSlots(
       }
     }
   }
-  for (const rule of orderedCalendarRules(tour.calendarRules))
-    applyCalendarRule(tour, rule);
+  applyTourCalendarRules(tour);
   tour.slots.sort((a, b) => a.startsAt.localeCompare(b.startsAt));
 }
 export function publicTour(state: PlatformState, tour: CatalogTour) {
@@ -151,13 +176,14 @@ export function publicTour(state: PlatformState, tour: CatalogTour) {
   delete visible.calendarRules;
   delete visible.annualClosures;
   delete visible.bookingCode;
+  const future = futureSlots(tour, Date.now() + bookingLeadMs(tour));
   return {
     ...visible,
     paymentMethods: paymentMethodsFor(tour),
     ...(paymentMethodsFor(tour).includes("bank_transfer")
       ? { paymentInstructions: tour.paymentInstructions }
       : {}),
-    ...scheduleSummary(tour, Date.now() + bookingLeadMs(tour)),
+    ...summarizeSchedule(tour, future),
     basePriceCents: price.priceCents,
     isFreeTour: price.isFree,
     priceLabel: price.showFrom ? "" : price.text,
@@ -168,40 +194,36 @@ export function publicTour(state: PlatformState, tour: CatalogTour) {
     cancellationClause: resolveCancellationClause(tour, state.settings),
     slots: tour.operationalReviewRequired
       ? []
-      : tour.slots
-          .filter(
-            (slot) =>
-              !slot.closed &&
-              !isTourClosed(tour, slot.startsAt) &&
-              Date.parse(slot.startsAt) > Date.now() + bookingLeadMs(tour),
-          )
-          .map((slot) => {
-            const visibleSlot = { ...slot };
-            delete visibleSlot.calendarBase;
-            return visibleSlot;
-          }),
+      : future.map(({ calendarBase, ...slot }) => slot),
   };
 }
 
 /** Derive public schedule copy from bookable departures, including seasonal overrides. */
 export function scheduleSummary(tour: CatalogTour, now = Date.now()) {
-  const future = tour.slots.filter(
-    (s) =>
-      !s.closed &&
-      !isTourClosed(tour, s.startsAt) &&
-      Date.parse(s.startsAt) > now,
+  return summarizeSchedule(tour, futureSlots(tour, now));
+}
+
+function futureSlots(tour: CatalogTour, now: number) {
+  const rules = orderedCalendarRules(tour.calendarRules);
+  return tour.slots.filter(
+    (slot) => !slot.closed && Date.parse(slot.startsAt) > now &&
+      !isTourClosedAt(tour, slot.startsAt, rules),
   );
+}
+
+function summarizeSchedule(tour: CatalogTour, future: CatalogTour["slots"]) {
   if (
     !tour.slots.length &&
     !weeklySchedules(tour).length &&
     !tour.calendarRules?.length
   )
     return {};
+  const localStarts = future.map((slot) => pragueLocal(slot.startsAt));
   const days = [
     ...new Set(
-      future.map((s) =>
+      localStarts.map((start) =>
         new Date(
-          `${pragueLocal(s.startsAt).slice(0, 10)}T12:00:00Z`,
+          `${start.slice(0, 10)}T12:00:00Z`,
         ).getUTCDay(),
       ),
     ),
@@ -217,7 +239,7 @@ export function scheduleSummary(tour: CatalogTour, now = Date.now()) {
               .join(", ")
           : "Nessuna partenza disponibile",
     departureTime: [
-      ...new Set(future.map((s) => pragueLocal(s.startsAt).slice(11, 16))),
+      ...new Set(localStarts.map((start) => start.slice(11, 16))),
     ]
       .sort()
       .join(", "),

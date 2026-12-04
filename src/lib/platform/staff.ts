@@ -3,13 +3,16 @@ import {
   createDecipheriv,
   createHash,
   randomBytes,
+  scrypt,
   scryptSync,
   timingSafeEqual,
 } from "node:crypto";
+import { promisify } from "node:util";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import { database, localMode } from "./store";
+import type { AdminUser } from "@prisma/client";
 
 export class StaffError extends Error {
   constructor(
@@ -121,6 +124,18 @@ export function verifyStaffPassword(password: string, encoded: string) {
   }
 }
 
+const derivePassword = promisify(scrypt);
+
+export async function verifyLoginPassword(password: string, encoded: string) {
+  try {
+    const [salt, key] = encoded.split(":");
+    const derived = (await derivePassword(password, salt, 64)) as Buffer;
+    return constantEqual(derived.toString("hex"), key);
+  } catch {
+    return false;
+  }
+}
+
 function normalizeEmail(email: string) {
   return email.trim().toLowerCase();
 }
@@ -183,18 +198,20 @@ async function readDb(): Promise<StaffAccount[]> {
   const rows = await database().adminUser.findMany({
     orderBy: { createdAt: "asc" },
   });
-  return rows
-    .filter((r) => r.passwordHash.length > 0)
-    .map((r) => ({
-      id: r.id,
-      email: r.email,
-      name: r.name,
-      passwordHash: r.passwordHash,
-      passwordEnc: r.passwordEnc,
-      paused: r.paused,
-      createdAt: r.createdAt.toISOString(),
-      updatedAt: r.updatedAt.toISOString(),
-    }));
+  return rows.filter((row) => row.passwordHash.length > 0).map(dbAccount);
+}
+
+function dbAccount(row: AdminUser): StaffAccount {
+  return {
+    id: row.id,
+    email: row.email,
+    name: row.name,
+    passwordHash: row.passwordHash,
+    passwordEnc: row.passwordEnc,
+    paused: row.paused,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  };
 }
 
 async function ensureSeeded(): Promise<StaffAccount[]> {
@@ -247,10 +264,19 @@ export async function listStaffAccounts(): Promise<StaffAccount[]> {
 }
 
 export async function findStaffByEmail(email: string) {
+  const normalized = normalizeEmail(email);
+  if (!localMode()) {
+    const staff = database().adminUser;
+    const row = await staff.findUnique({ where: { email: normalized } });
+    if (row?.passwordHash) return dbAccount(row);
+    const seeded = await staff.findFirst({
+      where: { passwordHash: { not: "" } },
+      select: { id: true },
+    });
+    if (seeded) return null;
+  }
   const users = await ensureSeeded();
-  return (
-    users.find((u) => u.email === normalizeEmail(email)) ?? null
-  );
+  return users.find((user) => user.email === normalized) ?? null;
 }
 
 export async function findStaffById(id: string) {

@@ -7,7 +7,7 @@ import styles from "./public-ui.module.css";
 import Image from "next/image";
 import Link from "next/link";
 import { useId, useState } from "react";
-import { QuickBooking } from "@/components/QuickBooking";
+import dynamic from "next/dynamic";
 import { ArrowUpRight, CalendarDays, Languages, Pointer, Timer, X } from "lucide-react";
 import { Clock, Footprints, MapPin } from "@/components/FlatIcons";
 import { RemovedTourText } from "./RemovedContentStyles";
@@ -18,8 +18,10 @@ import { richHasText, richOrPlain } from "@/lib/rich-text";
 import { minutesToLabel } from "@/lib/format";
 import type { Tour } from "@/lib/types";
 
-export function TourCard({ tour, title, editable = false, onRemovePhoto }: {
-  tour: Tour; title?: string; editable?: boolean; onRemovePhoto?: () => void;
+const QuickBooking = dynamic(() => import("./QuickBooking").then((module) => module.QuickBooking));
+
+export function TourCard({ tour, title, editable = false, loadAvailability = false, onRemovePhoto }: {
+  tour: Tour; title?: string; editable?: boolean; loadAvailability?: boolean; onRemovePhoto?: () => void;
 }) {
   const edit = (path: string, kind = "plain") => ({ "data-tour-field": path, "data-tour-kind": editable ? kind : undefined });
   const [booking, setBooking] = useState(false);
@@ -165,7 +167,7 @@ export function TourCard({ tour, title, editable = false, onRemovePhoto }: {
         </div>
       </article>
       {booking && (
-        <QuickBooking tour={tour} onClose={() => setBooking(false)} />
+        <QuickBooking tour={tour} loadAvailability={loadAvailability} onClose={() => setBooking(false)} />
       )}
     </>
   );

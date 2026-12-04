@@ -53,6 +53,7 @@ export function pragueInstant(local: string) {
   let at = desired;
   for (let i = 0; i < 3; i++) {
     const shown = Date.parse(`${pragueLocal(new Date(at).toISOString())}:00Z`);
+    if (shown === desired) return new Date(at).toISOString();
     at += desired - shown;
   }
   if (pragueLocal(new Date(at).toISOString()) !== local)

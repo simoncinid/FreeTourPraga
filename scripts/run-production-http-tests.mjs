@@ -109,6 +109,7 @@ async function resetTestLimits() {
   });
   try {
     await qa.$executeRaw`UPDATE "PlatformState" SET data = jsonb_set(data, '{rateLimits}', '{}'::jsonb) WHERE id = 'main'`;
+    await qa.platformState.deleteMany({ where: { id: "login-rate-limits" } });
   } finally {
     await qa.$disconnect();
   }

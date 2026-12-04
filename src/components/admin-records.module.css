@@ -796,15 +796,16 @@
   .inquiryDrawerTitleDot {
     display: inline-block;
   }
-  .inquiryDrawerStatus {
-    display: none;
-  }
   .inquiryDrawerFooter {
-    justify-content: stretch;
+    flex-wrap: wrap;
   }
-  .inquiryDrawerFooter :global(.button-primary) {
+  .inquiryDrawerFooter .inquiryDrawerStatus {
+    margin-right: auto;
+  }
+  .inquiryDrawerFooter button {
     flex: 1;
-    width: 100%;
+    height: auto;
+    white-space: normal;
     justify-content: center;
   }
 }

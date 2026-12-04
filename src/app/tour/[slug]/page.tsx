@@ -19,13 +19,12 @@ import { TripAdvisorSection } from "@/components/TripAdvisorSection";
 import { TourInfoList, TourItinerary } from "@/components/TourDetailLists";
 import { JsonLd } from "@/components/JsonLd";
 import panels from "@/components/tour-panels.module.css";
-import { publicSiteContent } from "@/lib/platform/public";
+import { publicSiteContent, publicTourBySlug } from "@/lib/platform/public";
 import { contentWhatsapp } from "@/lib/platform/content";
 import { session } from "@/lib/platform/security";
 import { readState } from "@/lib/platform/store";
 import { publicTour } from "@/lib/platform/scheduling";
 import { tourGalleryImages } from "@/lib/tour-gallery";
-import { catalog } from "@/lib/platform/public";
 export const dynamic = "force-dynamic";
 import { formatMoney, minutesToLabel } from "@/lib/format";
 import { absoluteUrl, site } from "@/lib/site";
@@ -47,11 +46,9 @@ export async function generateMetadata({
   searchParams,
 }: Props): Promise<Metadata> {
   const { slug } = await params;
-  const tour = (await catalog()).find(
-    (t) => t.slug === slug || t.canonicalPath === `/tour/${slug}/`,
-  );
   if ((await searchParams)?.["cms-tour"])
     return { title: "Anteprima tour", robots: { index: false, follow: false } };
+  const tour = await publicTourBySlug(slug);
   if (!tour) return {};
   return {
     title: tour.seoTitle
@@ -94,9 +91,7 @@ export async function generateMetadata({
 
 export default async function TourDetailPage({ params, searchParams }: Props) {
   const { slug } = await params;
-  let tour: import("@/lib/types").Tour | undefined = (await catalog()).find(
-    (t) => t.slug === slug || t.canonicalPath === `/tour/${slug}/`,
-  );
+  let tour: import("@/lib/types").Tour | undefined = await publicTourBySlug(slug);
   const query = await searchParams;
   const previewId = query?.["cms-tour"];
   let editing = false;

@@ -9,7 +9,7 @@ import { Suspense } from "react";
 import { AddedToCartBanner } from "@/components/AddedToCartBanner";
 import { JsonLd } from "@/components/JsonLd";
 import { TourFilters } from "@/components/TourFilters";
-import { catalog, publicPage } from "@/lib/platform/public";
+import { catalog, dailyAvailability, publicPage } from "@/lib/platform/public";
 export const dynamic = "force-dynamic";
 import { absoluteUrl, site } from "@/lib/site";
 
@@ -38,8 +38,7 @@ const baseMetadata = {
 };
 
 export default async function TourListingPage() {
-  const tours = await catalog();
-  const content = await publicPage("catalogo");
+  const [tours, content] = await Promise.all([catalog(), publicPage("catalogo")]);
   return (
     <section className={`${ui.page} ${ui.catalog} section`}>
       <JsonLd
@@ -69,7 +68,12 @@ export default async function TourListingPage() {
               "Filtra per esperienza, controlla i posti e prenota con conferma email automatica."}
           </div>
         </div>
-        <TourFilters tours={tours} />
+        <TourFilters
+          entries={tours.map((tour) => ({
+            tour: { ...tour, slots: [] },
+            availability: dailyAvailability(tour),
+          }))}
+        />
         <SectionBlocks
           binding={{ scope: "page", key: "catalogo", path: ["contentBlocks"] }}
           blocks={content?.contentBlocks}

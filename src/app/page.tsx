@@ -74,7 +74,8 @@ function groupsFromCatalog(
 }
 
 export default async function HomePage() {
-  const [tours, c] = await Promise.all([catalog(), publicSiteContent()]);
+  const [scheduled, c] = await Promise.all([catalog(), publicSiteContent()]);
+  const tours = scheduled.map((tour) => ({ ...tour, slots: [] }));
   const h = c.home;
   const groups = groupsFromCatalog(tours, h.groups);
   return (
@@ -101,7 +102,6 @@ export default async function HomePage() {
             sizes="(max-width: 767px) 100vw, 0px"
             className={`object-cover ${styles.heroPhotoMobile}`}
           />
-          <div className="hero-overlay" aria-hidden />
           <div
             className={`${styles.heroInner} container-page relative z-10 grid items-center py-20`}
           >
@@ -221,7 +221,7 @@ export default async function HomePage() {
           ) : (
             <div className="grid gap-5 md:grid-cols-3">
               {tours.map((tour) => (
-                <TourCard key={tour.id} tour={tour} />
+                <TourCard key={tour.id} tour={tour} loadAvailability />
               ))}
             </div>
           )}

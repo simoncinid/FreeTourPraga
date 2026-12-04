@@ -10,6 +10,7 @@ export type CatalogTour = Tour & {
   otaAliases?: string[];
 };
 export type Reservation = {
+  staffRead?: boolean;
   currency?: "EUR" | "CZK";
   discountEligible?: boolean;
   minimumContributionCents?: number;

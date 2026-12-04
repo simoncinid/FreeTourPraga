@@ -4,7 +4,7 @@ import { publicPage } from "@/lib/platform/public";
 import { BlogHashRedirect } from "@/components/BlogHashRedirect";
 import { BlogGuideList } from "@/components/BlogGuideList";
 import ui from "@/components/public-ui.module.css";
-import { publicSiteContent } from "@/lib/platform/public";
+import { publicGuideCards, publicSiteContent } from "@/lib/platform/public";
 
 export const dynamic = "force-dynamic";
 
@@ -31,7 +31,7 @@ export default async function Page() {
           <SiteRichText content={c} path="home.galleryBody" text={c.home.galleryBody} className={`body-md ${ui.blogLead}`} />
           <div className={ui.blogList}>
             <BlogGuideList
-              items={c.gallery.filter((item) => item.channel !== "useful")}
+              items={publicGuideCards(c.gallery, "blog")}
             />
           </div>
         </div>

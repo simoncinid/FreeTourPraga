@@ -314,24 +314,6 @@
     max-width: 86%;
   }
 
-  .hero :global(.hero-overlay) {
-    background:
-      linear-gradient(
-        0deg,
-        rgba(4, 28, 54, 0.94) 0%,
-        rgba(4, 28, 54, 0.72) 22%,
-        rgba(4, 28, 54, 0.4) 45%,
-        rgba(4, 28, 54, 0.12) 68%,
-        rgba(4, 28, 54, 0) 88%
-      ),
-      linear-gradient(
-        90deg,
-        rgba(4, 28, 54, 0.88) 0%,
-        rgba(4, 28, 54, 0.55) 42%,
-        rgba(4, 28, 54, 0.22) 72%,
-        rgba(4, 28, 54, 0) 100%
-      );
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {

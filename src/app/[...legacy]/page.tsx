@@ -4,7 +4,7 @@ import { ContentBlock } from "@/components/ContentBlock";
 import TourDetailPage, {
   generateMetadata as tourMetadata,
 } from "@/app/tour/[slug]/page";
-import { catalog, publicPage, publicSiteContent } from "@/lib/platform/public";
+import { navigationTours, publicPage, publicSiteContent } from "@/lib/platform/public";
 import { guidePath, tourPath } from "@/lib/public-paths";
 import { tourSlugForPath } from "@/lib/tour-page-paths";
 import type { Metadata } from "next";
@@ -16,7 +16,7 @@ async function resolve(params: Props["params"]) {
   const path = `${pathname}/`;
   const tourSlug = tourSlugForPath(pathname);
   const [tours, content, page] = await Promise.all([
-    catalog(),
+    navigationTours(),
     publicSiteContent(),
     publicPage(`legacy:${path}`),
   ]);

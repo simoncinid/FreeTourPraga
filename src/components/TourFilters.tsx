@@ -11,7 +11,11 @@ import type { Tour } from "@/lib/types";
 const PAGE_SIZE_DESKTOP = 6;
 const PAGE_SIZE_MOBILE = 3;
 
-export function TourFilters({ tours }: { tours: Tour[] }) {
+export function TourFilters({
+  entries,
+}: {
+  entries: { tour: Tour; availability: [day: string, remaining: number][] }[];
+}) {
   const [category, setCategory] = useState("all");
   const [date, setDate] = useState("");
   const [guests, setGuests] = useState("1");
@@ -29,28 +33,16 @@ export function TourFilters({ tours }: { tours: Tour[] }) {
     return () => mq.removeEventListener("change", update);
   }, []);
   const dates = useMemo(
-    () =>
-      [
-        ...new Set(
-          tours.flatMap((tour) =>
-            tour.slots.map((slot) => slot.startsAt.slice(0, 10)),
-          ),
-        ),
-      ].sort(),
-    [tours],
+    () => [...new Set(entries.flatMap(({ availability }) => availability.map(([day]) => day)))].sort(),
+    [entries],
   );
   const visibleTours = useMemo(
-    () =>
-      tours.filter((tour) => {
-        if (category !== "all" && tour.category !== category) return false;
-        if (!date && guests === "1") return true;
-        const party = Number(guests);
-        return tour.slots.some((slot) => {
-          const matchingDate = !date || slot.startsAt.startsWith(date);
-          return matchingDate && slot.capacity - slot.reserved >= party;
-        });
-      }),
-    [tours, category, date, guests],
+    () => entries.filter(({ tour, availability }) => {
+      if (category !== "all" && tour.category !== category) return false;
+      if (!date && guests === "1") return true;
+      return availability.some(([day, remaining]) => (!date || day === date) && remaining >= Number(guests));
+    }).map(({ tour }) => tour),
+    [entries, category, date, guests],
   );
 
   const totalPages = Math.max(1, Math.ceil(visibleTours.length / pageSize));
@@ -85,7 +77,7 @@ export function TourFilters({ tours }: { tours: Tour[] }) {
             }}
             options={[
               { value: "all", label: "Tutte le esperienze" },
-              ...[...new Set(tours.map((tour) => tour.category))].map(
+              ...[...new Set(entries.map(({ tour }) => tour.category))].map(
                 (item) => ({
                   value: item,
                   label: item,
@@ -129,7 +121,7 @@ export function TourFilters({ tours }: { tours: Tour[] }) {
               className="quantity-button"
               aria-label="Aumenta partecipanti"
               disabled={
-                Number(guests) >= Math.max(1, ...tours.map((t) => t.maxGuests))
+                Number(guests) >= Math.max(1, ...entries.map(({ tour }) => tour.maxGuests))
               }
               onClick={() => {
                 setGuests(String(Number(guests) + 1));
@@ -164,7 +156,7 @@ export function TourFilters({ tours }: { tours: Tour[] }) {
         <>
           <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
             {pageTours.map((tour) => (
-              <TourCard key={tour.id} tour={tour} />
+              <TourCard key={tour.id} tour={tour} loadAvailability />
             ))}
           </div>
           {totalPages > 1 && (

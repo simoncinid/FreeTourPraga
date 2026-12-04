@@ -7,9 +7,13 @@ export function orderedCalendarRules(rules: CalendarRule[] = []) {
     (a, b) => Number(a.from === a.to) - Number(b.from === b.to),
   );
 }
-export function applyCalendarRule(tour: CatalogTour, rule: CalendarRule) {
+export function applyCalendarRule(
+  tour: CatalogTour,
+  rule: CalendarRule,
+  localTime = pragueLocal,
+) {
   for (const slot of tour.slots) {
-    const local = pragueLocal(slot.startsAt),
+    const local = localTime(slot.startsAt),
       date = local.slice(0, 10),
       time = local.slice(11, 16);
     if (

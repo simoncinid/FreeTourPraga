@@ -18,10 +18,12 @@ export function InquiriesManager({
   inquiries,
   busy,
   update,
+  remove,
 }: {
   inquiries: PlatformState["inquiries"];
   busy: boolean;
   update: (id: string, status: string) => Promise<unknown>;
+  remove: (id: string) => Promise<unknown>;
 }) {
   const [search, setSearch] = useState(""),
     [status, setStatus] = useState("new"),
@@ -239,76 +241,80 @@ export function InquiriesManager({
         />
       )}
       {item && (
-        <RecordDrawer
-          title={
-            <span className={css.inquiryDrawerTitle}>
-              {item.name}
-              <span
-                className={`${css.inquiryDot} ${css.inquiryDrawerTitleDot}${item.status === "new" ? ` ${css.inquiryDotNew}` : ` ${css.inquiryDotDone}`}`}
-                title={item.status === "new" ? "Da gestire" : "Gestita"}
-                aria-label={
-                  item.status === "new" ? "Da gestire" : "Gestita"
-                }
-              />
-            </span>
-          }
-          subtitle="Dettaglio richiesta"
+        <InquiryDrawer
+          item={item}
+          busy={busy}
           close={() => setSelected(null)}
-          locked={busy}
-        >
-          <dl className={css.facts}>
-            <div>
-              <dt>Email</dt>
-              <dd>
-                <a href={`mailto:${item.email}`}>{item.email}</a>
-              </dd>
-            </div>
-            <div>
-              <dt>Telefono</dt>
-              <dd>
-                {item.phone ? (
-                  <a href={`tel:${item.phone}`}>{item.phone}</a>
-                ) : (
-                  "Non indicato"
-                )}
-              </dd>
-            </div>
-            <div>
-              <dt>Tipologia</dt>
-              <dd>{item.type}</dd>
-            </div>
-            <div>
-              <dt>Ricevuta</dt>
-              <dd>{date(item.createdAt)}</dd>
-            </div>
-          </dl>
-          <label className={css.message}>
-            Messaggio
-            <textarea readOnly value={item.message} />
-          </label>
-          <footer
-            className={`${css.drawerFooter} ${css.inquiryDrawerFooter}`}
-          >
-            <span
-              className={`${css.badge} ${css.inquiryDrawerStatus} ${item.status === "new" ? css.new : css.done}`}
-            >
-              {item.status === "new" ? "Da gestire" : "Gestita"}
-            </span>
-            <button
-              type="button"
-              className="button-primary"
-              disabled={busy}
-              onClick={() =>
-                void update(item.id, item.status === "new" ? "handled" : "new")
-              }
-            >
-              {item.status === "new"
-                ? "Segna come gestita"
-                : "Riapri richiesta"}
-            </button>
-          </footer>
-        </RecordDrawer>
+          update={update}
+          remove={remove}
+        />
       )}
     </section>
+  );
+}
+
+export function InquiryDrawer({
+  item,
+  busy,
+  close,
+  update,
+  remove,
+}: {
+  item: PlatformState["inquiries"][number];
+  busy: boolean;
+  close: () => void;
+  update: (id: string, status: string) => Promise<unknown>;
+  remove: (id: string) => Promise<unknown>;
+}) {
+  const isNew = item.status === "new";
+  return (
+    <RecordDrawer title={item.name} subtitle="Dettaglio richiesta" close={close} locked={busy}>
+      <dl className={css.facts}>
+        <div>
+          <dt>Email</dt>
+          <dd><a href={`mailto:${item.email}`}>{item.email}</a></dd>
+        </div>
+        <div>
+          <dt>Telefono</dt>
+          <dd>{item.phone ? <a href={`tel:${item.phone}`}>{item.phone}</a> : "Non indicato"}</dd>
+        </div>
+        <div>
+          <dt>Tipologia</dt>
+          <dd>{item.type}</dd>
+        </div>
+        <div>
+          <dt>Ricevuta</dt>
+          <dd>{date(item.createdAt)}</dd>
+        </div>
+      </dl>
+      <label className={css.message}>
+        Messaggio
+        <textarea readOnly value={item.message} />
+      </label>
+      <footer className={`${css.drawerFooter} ${css.inquiryDrawerFooter}`}>
+        <span className={`${css.badge} ${css.inquiryDrawerStatus} ${isNew ? css.new : css.done}`}>
+          {isNew ? "Da gestire" : "Gestita"}
+        </span>
+        <button
+          type="button"
+          className="button-secondary button-danger"
+          disabled={busy}
+          onClick={async () => {
+            if (window.confirm(`Eliminare la richiesta di ${item.name}?`) && await remove(item.id))
+              close();
+          }}
+        >
+          Elimina richiesta
+        </button>
+        <button
+          type="button"
+          className="button-primary"
+          disabled={busy}
+          onClick={() => void update(item.id, isNew ? "handled" : "new")}
+        >
+          {isNew ? "Segna come gestita" : "Riapri richiesta"}
+        </button>
+      </footer>
+    </RecordDrawer>
   );
 }
