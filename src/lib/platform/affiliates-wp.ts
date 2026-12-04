@@ -107,8 +107,9 @@ export function ensureWpAffiliates(s: PlatformState) {
   }
 }
 
-export function bookingAdminRecipients() {
+export function bookingAdminRecipients(override?: string) {
   const raw =
+    override ||
     process.env.BOOKING_ADMIN_EMAILS ||
     process.env.ADMIN_EMAIL ||
     "info@freetourpraga.com,admin@unitedworldtours.eu";

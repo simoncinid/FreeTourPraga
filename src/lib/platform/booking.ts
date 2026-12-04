@@ -293,7 +293,7 @@ export function notification(s: PlatformState, b: Reservation, kind: string) {
     runAt: new Date().toISOString(),
   });
   const adminTemplate = settings.emailTemplates.admin;
-  const adminTo = adminTemplate.recipients?.join(",") || bookingAdminRecipients();
+  const adminTo = adminTemplate.recipients?.join(",") || bookingAdminRecipients(process.env.UWT_BOOKING_EMAILS);
   const cancelAdminTo = settings.emailTemplates.adminCancelled.recipients?.join(",") || bookingAdminRecipients();
   if (adminTo &&
       (kind === "Ricevuta" || kind === "Confermata") &&
@@ -303,11 +303,12 @@ export function notification(s: PlatformState, b: Reservation, kind: string) {
       type: "email",
       bookingPnr: b.pnr,
       to: adminTo,
-      from: adminTemplate.from,
+      from: `Free Tour Praga <${adminTemplate.from}>`,
       subject: adminTemplate.subject,
       text: renderEmailTemplate(adminTemplate.text, {
         ...vars,
         afiliado: afiliado || "[wp_affiliates]",
+        note: vars.note ? `${vars.note}\n` : "",
       }),
       runAt: new Date().toISOString(),
     });
@@ -320,7 +321,6 @@ export function notification(s: PlatformState, b: Reservation, kind: string) {
       [
         `Cancellazione: ${kind}`,
         adminTemplate.text,
-        "--",
         `Nota: oggetto «${cancelAdminSubject}» (diverso da conferma UWT).`,
       ].join("\n\n"),
       vars,

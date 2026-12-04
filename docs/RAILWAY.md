@@ -47,7 +47,7 @@ Stripe non è attivo nella versione corrente: `/api/stripe/webhook` restituisce 
 
 ## Attivare l'invio email
 
-Per Resend, verificare il dominio mittente con i record DNS del provider. Nel servizio **web** impostare `RESEND_API_KEY` come segreto e `RESEND_FROM=FreeTourPraga <info@freetourpraga.com>`, insieme ad `ADMIN_EMAIL` e `BOOKING_ADMIN_EMAILS`. Il worker usa lo stesso endpoint esistente e il servizio web invia via HTTPS.
+Per Resend, verificare il dominio mittente con i record DNS del provider. Nel servizio **web** impostare `RESEND_API_KEY` come segreto e `RESEND_FROM=Free Tour Praga <info@it.freetourpraga.com>`, insieme ad `ADMIN_EMAIL` e `BOOKING_ADMIN_EMAILS`. Il worker usa lo stesso endpoint esistente e il servizio web invia via HTTPS.
 
 Per SMTP, lasciare vuota `RESEND_API_KEY` e impostare le variabili seguenti.
 
@@ -61,7 +61,7 @@ In **web**, non nel worker, impostare:
 - `ADMIN_EMAIL=info@freetourpraga.com`
 - `BOOKING_ADMIN_EMAILS=info@freetourpraga.com,admin@unitedworldtours.eu`
 
-Le conferme admin usano oggetto e corpo identici a Contact Form 7 (`Reserva freetourpraga.com italiano` + campi in spagnolo) perché UWT li importa automaticamente. In collaudo impostare `BOOKING_ADMIN_EMAILS` solo su una casella di test: non inviare prenotazioni fittizie a `admin@unitedworldtours.eu`. Validare recapito, spam e allegato ICS prima del go-live. Configurare SPF/DKIM/DMARC sul dominio mittente e ridistribuire web.
+Le notifiche di prenotazione UWT usano il mittente `Free Tour Praga <info@it.freetourpraga.com>`, l’oggetto `Reserva freetourpraga.com italiano` e il corpo spagnolo di Contact Form 7. In produzione, impostare `UWT_BOOKING_EMAILS=info@freetourpraga.com,admin@unitedworldtours.eu,freetourpraga@gmail.com`. In collaudo, impostare `UWT_BOOKING_EMAILS` e `BOOKING_ADMIN_EMAILS` su una casella di test. Validare recapito, spam e allegato ICS prima del go-live. Configurare SPF/DKIM/DMARC sul dominio mittente e ridistribuire web.
 
 **Blocco SMTP Railway:** sui piani Free/Trial/Hobby le porte SMTP in uscita (25/465/587/2525) sono disabilitate. Diagnosi del 23/11/2026 dal runtime web: egress `152.55.176.205`, timeout su 587/465 verso `mail.freetourpraga.com`, mentre 443 verso lo stesso host è ok. Con `railway run` (rete diversa) l’SMTP funziona. Per usare l’SMTP dell’hosting serve **piano Pro** (poi ridistribuire web) oppure un relay transazionale HTTPS (Resend/SendGrid/Mailgun/Postmark). Vedi [Outbound Networking](https://docs.railway.com/networking/outbound-networking).
 

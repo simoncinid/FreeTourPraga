@@ -68,6 +68,7 @@ const smtp = new SMTPServer({
 });
 await new Promise((resolve) => smtp.listen(0, "127.0.0.1", resolve));
 const smtpPort = smtp.server.address().port;
+const uwtRecipients = ["staff@example.com", "uwt@example.com", "archive@example.com"];
 const env = {
   ...process.env,
   NODE_ENV: "production",
@@ -84,6 +85,7 @@ const env = {
   ]),
   STRIPE_SECRET_KEY: "",
   RESEND_API_KEY: "",
+  UWT_BOOKING_EMAILS: uwtRecipients.join(","),
   SMTP_HOST: "localhost",
   SMTP_PORT: String(smtpPort),
   SMTP_FROM: "FreeTourPraga QA <no-reply@example.com>",
@@ -222,15 +224,23 @@ try {
   );
   assert.ok(uwtReceipts.length >= 2, "SMTP must deliver UWT booking notifications");
   for (const message of uwtReceipts) {
-    assert.equal(message.from?.value[0]?.address, "info@it.freetourpraga.com");
+    assert.deepEqual(message.from?.value[0], {
+      address: "info@it.freetourpraga.com",
+      name: "Free Tour Praga",
+    });
+    const to = Array.isArray(message.to) ? message.to : [message.to];
+    assert.deepEqual(to.flatMap((header) => header.value.map(({ address }) => address)), uwtRecipients);
     assert.deepEqual(
-      message.text?.split(/\r?\n/, 12).map((line) => line.split(":", 1)[0]),
+      message.text?.split(/\r?\n\r?\n/, 12).map((line) => line.split(":", 1)[0]),
       [
         "Tour", "De", "Email", "Teléfono", "Fecha", "Hora",
         "Cantidad de personas", "Niños", "Total a pagar",
         "Idioma del Tour", "Afiliado", "Mensaje",
       ],
     );
+    assert.ok(message.text?.trimEnd().endsWith(
+      "Este e-mail se ha enviado vía FORMULARIO DE RESERVAS desde Free Tour Praga http://freetourpraga.com",
+    ));
   }
   assert.ok(
     parsedEmails.some((message) =>

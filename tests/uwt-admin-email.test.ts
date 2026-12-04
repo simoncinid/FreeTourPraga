@@ -30,9 +30,9 @@ describe("UWT / CF7 admin email contract", () => {
       ninos: "1",
       totalPagar: "800 CZK",
       afiliado: "2",
-      note: "Prova UWT",
+      note: "",
     });
-    assert.deepEqual(text.split("\n"), [
+    const fields = [
       "Tour: Tour del Castillo en italiano",
       "De: Diego Test",
       "Email: simoncinidiego10@gmail.com",
@@ -45,8 +45,13 @@ describe("UWT / CF7 admin email contract", () => {
       "Idioma del Tour: italiano",
       "Afiliado: 2",
       "Mensaje:",
-      "Prova UWT",
-    ]);
+    ];
+    assert.equal(text, [
+      fields.join("\n\n"),
+      "",
+      "--",
+      "Este e-mail se ha enviado vía FORMULARIO DE RESERVAS desde Free Tour Praga http://freetourpraga.com",
+    ].join("\n"));
   });
 
   it("maps official tour slugs to CF7 UWT names and customer subjects", () => {
