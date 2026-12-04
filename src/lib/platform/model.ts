@@ -175,6 +175,8 @@ export type Settings = {
   multiTourPercent: number;
   minimumTours: number;
   paymentHoldMinutes: number;
+  /** Se true, disattiva la cancellazione automatica delle prenotazioni in stato «Prenotato». */
+  paymentHoldDisabled?: boolean;
   cancellationHours: number;
   lateRefundPercent: number;
   /** Clausola di cancellazione mostrata su sito, checkout ed email. */

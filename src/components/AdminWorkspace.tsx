@@ -1621,6 +1621,9 @@ export function AdminWorkspace() {
                   updateInquiry={updateInquiry}
                   removeInquiry={removeInquiry}
                   markBookingUnread={(pnr) => setBookingRead(pnr, false)}
+                  updateBookingStatus={(pnr, status) =>
+                    mutate("booking", { pnr, action: "update", status }, "PATCH")
+                  }
                 />
               )}
               {section === "prenotazioni" &&
@@ -3302,11 +3305,18 @@ function SettingsEditor({
   save: (s: Settings) => Promise<unknown>;
 }) {
   const [s, setS] = useState(settings);
+  const [holdHours, setHoldHours] = useState(() =>
+    String(
+      Math.max(
+        0.5,
+        Math.round(((settings.paymentHoldMinutes || 120) / 60) * 10) / 10,
+      ),
+    ),
+  );
   const field = (
     key:
       | "multiTourPercent"
       | "minimumTours"
-      | "paymentHoldMinutes"
       | "cancellationHours"
       | "lateRefundPercent"
       | "retentionDays",
@@ -3326,18 +3336,61 @@ function SettingsEditor({
       onKeyDown={blockEnterSubmit}
       onSubmit={(e) => {
         e.preventDefault();
-        save(s);
+        const parsedHours = Number(holdHours);
+        const minutes = Number.isFinite(parsedHours)
+          ? Math.min(43200, Math.max(5, Math.round(parsedHours * 60)))
+          : s.paymentHoldMinutes || 120;
+        save({
+          ...s,
+          paymentHoldMinutes: minutes,
+          paymentHoldDisabled: Boolean(s.paymentHoldDisabled),
+        });
       }}
     >
       <h2 className="display-md">Regole commerciali</h2>
       <div className="form-grid">
         {field("multiTourPercent", "Sconto multi-tour (%)")}
         {field("minimumTours", "Numero minimo di tour a pagamento diversi")}
-        {field(
-          "paymentHoldMinutes",
-          "Scadenza messaggio WhatsApp (minuti)",
-        )}
         {field("retentionDays", "Conservazione dati (giorni)")}
+      </div>
+      <div className="form-grid items-end">
+        <label className="grid gap-2">
+          <span>Ore prima della cancellazione automatica</span>
+          <input
+            className="text-input"
+            type="number"
+            step="0.5"
+            min={0.5}
+            max={720}
+            required={!s.paymentHoldDisabled}
+            disabled={Boolean(s.paymentHoldDisabled)}
+            value={holdHours}
+            onChange={(e) => {
+              const raw = e.target.value;
+              setHoldHours(raw);
+              const hours = Number(raw);
+              if (Number.isFinite(hours) && hours > 0) {
+                setS((p) => ({
+                  ...p,
+                  paymentHoldMinutes: Math.min(
+                    43200,
+                    Math.max(5, Math.round(hours * 60)),
+                  ),
+                }));
+              }
+            }}
+          />
+        </label>
+        <label className="flex items-center gap-3 text-sm py-2">
+          <input
+            type="checkbox"
+            checked={Boolean(s.paymentHoldDisabled)}
+            onChange={(e) =>
+              setS((p) => ({ ...p, paymentHoldDisabled: e.target.checked }))
+            }
+          />
+          <span>Disattiva cancellazione automatica</span>
+        </label>
       </div>
       <label className="grid gap-2">
         <span>Clausola di cancellazione (globale)</span>

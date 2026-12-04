@@ -104,6 +104,7 @@ function enqueueExpiredEmail(state: PlatformState, booking: Reservation) {
 
 /** Scade solo lo stato iniziale WhatsApp (`pending`), non `awaiting_payment`. */
 export function releaseExpired(state: PlatformState, now = Date.now()) {
+  if (state.settings?.paymentHoldDisabled) return;
   const expired = new Set(
     state.orders
       .filter((order) => Date.parse(order.expiresAt) <= now)

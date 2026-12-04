@@ -7209,19 +7209,19 @@ button.admin-modal-close:hover {
 @media (max-width: 700px) {
   .admin-shell:has(.admin-last-minute-page) {
     --admin-mobile-header-height: 56px;
-    height: 100dvh;
-    max-height: 100dvh;
+    height: auto;
+    max-height: none;
     min-height: 100dvh;
-    overflow: hidden;
+    overflow: visible;
   }
   .admin-main.admin-last-minute-page {
     display: flex;
     flex-direction: column;
-    height: calc(100dvh - 56px);
-    max-height: calc(100dvh - 56px);
-    min-height: 0;
-    overflow: hidden;
-    padding: 14px 14px 12px;
+    height: auto;
+    max-height: none;
+    min-height: calc(100dvh - 56px);
+    overflow: visible;
+    padding: 14px 14px 24px;
     box-sizing: border-box;
   }
   .admin-last-minute-page > header {
@@ -7229,77 +7229,85 @@ button.admin-modal-close:hover {
     margin-bottom: 12px !important;
   }
   .admin-last-minute-page > .admin-stage {
-    flex: 1;
+    flex: 1 0 auto;
     min-height: 0;
-    overflow: hidden;
+    overflow: visible;
     display: flex;
     flex-direction: column;
   }
   .admin-last-minute-page > .admin-stage > form {
-    flex: 1;
+    flex: 0 0 auto;
     min-height: 0;
     align-content: start;
   }
 
   .admin-shell:has(.admin-settings-page) {
     --admin-mobile-header-height: 56px;
-    height: 100dvh;
-    max-height: 100dvh;
+    height: auto;
+    max-height: none;
     min-height: 100dvh;
-    overflow: hidden;
+    overflow: visible;
   }
   .admin-main.admin-settings-page {
     display: flex;
     flex-direction: column;
-    height: calc(100dvh - 56px);
-    max-height: calc(100dvh - 56px);
-    min-height: 0;
-    overflow: hidden;
-    padding: 8px 12px 8px;
+    height: auto;
+    max-height: none;
+    min-height: calc(100dvh - 56px);
+    overflow: visible;
+    padding: 14px 14px 24px;
     box-sizing: border-box;
   }
   .admin-settings-page > header {
     flex: 0 0 auto;
-    margin-bottom: 6px !important;
+    margin-bottom: 12px !important;
   }
   .admin-settings-page > header .display-lg {
-    font-size: 22px;
-    line-height: 1.15;
+    font-size: 24px;
+    line-height: 1.2;
   }
   .admin-settings-page > .admin-stage {
-    flex: 1;
+    flex: 1 0 auto;
     min-height: 0;
-    overflow: hidden;
+    overflow: visible;
     display: flex;
     flex-direction: column;
   }
   .admin-settings-page .settings-rules-form {
-    flex: 1;
+    flex: 0 0 auto;
     min-height: 0;
-    gap: 8px;
-    padding: 10px 12px;
+    gap: 14px;
+    padding: 16px;
     align-content: start;
-    overflow: hidden;
+    overflow: visible;
   }
   .admin-settings-page .settings-rules-form > .display-md {
     font-size: 18px;
-    line-height: 1.2;
+    line-height: 1.25;
     margin: 0;
   }
   .admin-settings-page .settings-rules-form .form-grid {
-    gap: 6px;
+    gap: 12px;
   }
   .admin-settings-page .settings-rules-form label {
-    gap: 2px;
-    font-size: 12px;
-    line-height: 1.2;
+    gap: 6px;
+    font-size: 13px;
+    line-height: 1.35;
   }
-  .admin-settings-page .settings-rules-form .text-input {
-    min-height: 34px;
-    height: 34px;
-    padding: 4px 10px;
+  .admin-settings-page .settings-rules-form input.text-input,
+  .admin-settings-page .settings-rules-form select.text-input {
+    min-height: 40px;
+    height: 40px;
+    padding: 8px 12px;
+    font-size: 15px;
+    line-height: 1.3;
+  }
+  .admin-settings-page .settings-rules-form textarea.text-input {
+    min-height: 110px;
+    height: auto;
+    padding: 10px 12px;
     font-size: 14px;
-    line-height: 1.2;
+    line-height: 1.45;
   }
   .admin-settings-page .settings-help-desktop {
     display: none;
@@ -7308,14 +7316,14 @@ button.admin-modal-close:hover {
     display: block;
     margin: 0;
     font-size: 12px;
-    line-height: 1.3;
+    line-height: 1.45;
   }
   .admin-settings-page .settings-rules-form .button-primary {
     width: 100%;
-    min-height: 36px;
-    height: 36px;
-    padding: 0 14px;
-    font-size: 13px;
+    min-height: 42px;
+    height: 42px;
+    padding: 0 16px;
+    font-size: 14px;
     justify-self: stretch;
   }
   .admin-shell:has(.admin-calendar-page) {

@@ -153,7 +153,8 @@ export const affiliateSchema = z.object({
 export const settingsSchema = z.object({
   multiTourPercent: z.number().min(0).max(100),
   minimumTours: z.number().int().min(2).max(10),
-  paymentHoldMinutes: z.number().int().min(5).max(1440).default(120),
+  paymentHoldMinutes: z.number().int().min(5).max(43200).default(120),
+  paymentHoldDisabled: z.boolean().default(false),
   cancellationHours: z.number().min(0).max(720),
   lateRefundPercent: z.number().min(0).max(100),
   cancellationClause: z.string().trim().min(1).max(4000),

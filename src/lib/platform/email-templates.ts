@@ -400,7 +400,8 @@ export function normalizeSettings(
   return {
     multiTourPercent: Number(settings.multiTourPercent ?? 10),
     minimumTours: Number(settings.minimumTours ?? 2),
-    paymentHoldMinutes: settings.paymentHoldMinutes ?? 120,
+    paymentHoldMinutes: Math.min(43200, Math.max(5, Number(settings.paymentHoldMinutes ?? 120))),
+    paymentHoldDisabled: Boolean(settings.paymentHoldDisabled),
     cancellationHours: Number(settings.cancellationHours ?? 24),
     lateRefundPercent: Number(settings.lateRefundPercent ?? 0),
     cancellationClause: clause,

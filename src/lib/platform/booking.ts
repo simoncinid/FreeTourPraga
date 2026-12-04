@@ -577,12 +577,17 @@ export async function createOrder(
       createdAt: now,
       expiresAt: new Date(
         whatsapp
-          ? Math.min(
-              createdAt + s.settings.paymentHoldMinutes * 60000,
-              ...prices
-                .filter((item) => item.totalCents > 0)
-                .map((item) => Date.parse(slotFor(s, item).slot.startsAt)),
-            )
+          ? s.settings.paymentHoldDisabled
+            ? Math.max(
+                createdAt + 365 * 86400000,
+                ...prices.map((item) => Date.parse(slotFor(s, item).slot.startsAt)),
+              )
+            : Math.min(
+                createdAt + s.settings.paymentHoldMinutes * 60000,
+                ...prices
+                  .filter((item) => item.totalCents > 0)
+                  .map((item) => Date.parse(slotFor(s, item).slot.startsAt)),
+              )
           : createdAt + 31 * 60000,
       ).toISOString(),
     };

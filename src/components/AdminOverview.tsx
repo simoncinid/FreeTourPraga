@@ -15,9 +15,10 @@ import {
   ChevronRight,
 } from "lucide-react";
 import type { PlatformState, Reservation } from "@/lib/platform/model";
-import { amountPaid } from "@/lib/platform/booking-states";
+import { amountPaid, bookingLabels, bookingState } from "@/lib/platform/booking-states";
 import { formatMoney } from "@/lib/format";
 import { bookingsReceivedOn, pragueLocal } from "@/lib/platform/time";
+import { RecordDrawer, recordsCss } from "./AdminRecords";
 import { InquiryDrawer } from "./InquiriesManager";
 import css from "./admin-overview.module.css";
 
@@ -65,6 +66,7 @@ export function AdminOverview({
   updateInquiry,
   removeInquiry,
   markBookingUnread,
+  updateBookingStatus,
 }: {
   data: Pick<PlatformState, "bookings" | "inquiries" | "tours">;
   busy: boolean;
@@ -72,11 +74,17 @@ export function AdminOverview({
   updateInquiry: (id: string, status: string) => Promise<unknown>;
   removeInquiry: (id: string) => Promise<unknown>;
   markBookingUnread: (pnr: string) => Promise<void>;
+  updateBookingStatus?: (
+    pnr: string,
+    status: "confirmed" | "pending",
+  ) => Promise<unknown>;
 }) {
   const initialToday = pragueToday();
   const [now, setNow] = useState(() => Date.now()),
     [page, setPage] = useState(0),
     [selected, setSelected] = useState<string | null>(null),
+    [recentOpen, setRecentOpen] = useState(false),
+    [recentFilter, setRecentFilter] = useState<"unconfirmed" | "all" | "confirmed">("unconfirmed"),
     [mode, setMode] = useState<RangeMode>("oggi"),
     [from, setFrom] = useState(initialToday),
     [to, setTo] = useState(initialToday);
@@ -114,9 +122,33 @@ export function AdminOverview({
   const collected = scoped.filter((row) => amountPaid(row) > 0),
     outstanding = scoped.filter((row) => row.totalCents > amountPaid(row));
   const todayArrivals = bookingsReceivedOn(data.bookings, today).length;
-  const recent = useMemo(() => data.bookings.slice()
-    .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
-    .slice(0, 10), [data.bookings]);
+  const sortedRecent = useMemo(
+    () =>
+      data.bookings
+        .slice()
+        .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
+        .slice(0, 50),
+    [data.bookings],
+  );
+  const recent = useMemo(() => sortedRecent.slice(0, 10), [sortedRecent]);
+  const unconfirmedRecent = useMemo(
+    () =>
+      sortedRecent.filter((b) => {
+        const st = bookingState(b.status);
+        return st === "pending" || st === "awaiting_payment";
+      }),
+    [sortedRecent],
+  );
+  const confirmedRecent = useMemo(
+    () => sortedRecent.filter((b) => bookingState(b.status) === "confirmed"),
+    [sortedRecent],
+  );
+  const drawerBookings =
+    recentFilter === "unconfirmed"
+      ? unconfirmedRecent
+      : recentFilter === "confirmed"
+        ? confirmedRecent
+        : sortedRecent;
   const bookingLink = (payment?: string) => {
     const query = new URLSearchParams({ status: "active", from: range.from, to: range.to });
     if (payment) query.set("payment", payment);
@@ -265,16 +297,26 @@ export function AdminOverview({
                 </span>
                 <h2>Ultime prenotazioni</h2>
               </div>
-              <Link href="/admin/prenotazioni" aria-label="Apri tutte le prenotazioni">
-                <ArrowUpRight size={16} />
-              </Link>
+              <button
+                type="button"
+                className={css.openPanelBtn}
+                onClick={() => setRecentOpen(true)}
+              >
+                Pannello <ArrowUpRight size={14} />
+              </button>
             </header>
-            <p className={css.newBookingsCount}>{todayArrivals} prenotazioni inserite oggi</p>
+            <p className={css.newBookingsCount}>
+              {todayArrivals} prenotazioni inserite oggi
+              {unconfirmedRecent.length > 0
+                ? ` · ${unconfirmedRecent.length} da confermare`
+                : ""}
+            </p>
             {recent.length ? (
               <ul className={css.newBookingsList}>
                 {recent.map((booking) => {
                   const tour = toursBySlug.get(booking.tourSlug);
                   const departure = slotsByTour.get(booking.tourSlug)?.get(booking.slotId);
+                  const state = bookingState(booking.status);
                   return (
                     <li key={booking.id} className={booking.staffRead ? undefined : css.unreadBooking}>
                       <Link href={`/admin/prenotazioni/${booking.pnr}`} prefetch={false}>
@@ -286,9 +328,26 @@ export function AdminOverview({
                         <small>
                           Inserita {date(booking.createdAt)}
                           {departure ? ` · tour ${date(departure.startsAt)}` : ""}
-                          {booking.status === "cancelled" ? " · annullata/scaduta" : ""}
+                          {state === "cancelled"
+                            ? " · annullata/scaduta"
+                            : ` · ${bookingLabels[state]}`}
                         </small>
                       </Link>
+                      {state !== "cancelled" && updateBookingStatus && (
+                        state === "confirmed" ? (
+                          <span className={css.quickConfirmedPill}>Confermato</span>
+                        ) : (
+                          <button
+                            type="button"
+                            className={css.quickConfirmBtn}
+                            disabled={busy}
+                            aria-label={`Conferma prenotazione ${booking.pnr}`}
+                            onClick={() => void updateBookingStatus(booking.pnr, "confirmed")}
+                          >
+                            Conferma
+                          </button>
+                        )
+                      )}
                       {booking.staffRead && (
                         <button
                           type="button"
@@ -441,6 +500,134 @@ export function AdminOverview({
           </footer>
         </section>
       </div>
+      {recentOpen && (
+        <RecordDrawer
+          title="Ultime prenotazioni"
+          subtitle="Conferma o lascia da confermare senza aprire ogni scheda"
+          close={() => setRecentOpen(false)}
+          locked={busy}
+        >
+          <div className={css.drawerTabs} role="group" aria-label="Filtra ultime prenotazioni">
+            <button
+              type="button"
+              className={css.drawerTab}
+              aria-pressed={recentFilter === "unconfirmed"}
+              onClick={() => setRecentFilter("unconfirmed")}
+            >
+              Da confermare ({unconfirmedRecent.length})
+            </button>
+            <button
+              type="button"
+              className={css.drawerTab}
+              aria-pressed={recentFilter === "all"}
+              onClick={() => setRecentFilter("all")}
+            >
+              Tutte recenti ({sortedRecent.length})
+            </button>
+            <button
+              type="button"
+              className={css.drawerTab}
+              aria-pressed={recentFilter === "confirmed"}
+              onClick={() => setRecentFilter("confirmed")}
+            >
+              Confermate ({confirmedRecent.length})
+            </button>
+          </div>
+
+          <ul className={css.drawerBookingList}>
+            {drawerBookings.length ? (
+              drawerBookings.map((booking) => {
+                const tour = toursBySlug.get(booking.tourSlug);
+                const departure = slotsByTour
+                  .get(booking.tourSlug)
+                  ?.get(booking.slotId);
+                const state = bookingState(booking.status);
+                const isConfirmed = state === "confirmed";
+                return (
+                  <li key={booking.id} className={css.drawerBookingRow}>
+                    <Link
+                      href={`/admin/prenotazioni/${booking.pnr}`}
+                      prefetch={false}
+                      className={css.drawerBookingInfo}
+                    >
+                      <div className={css.drawerBookingTop}>
+                        <strong>{booking.name}</strong>
+                        <span
+                          className={`${css.badge} ${
+                            isConfirmed ? css.handled : css.waiting
+                          }`}
+                        >
+                          {bookingLabels[state]}
+                        </span>
+                      </div>
+                      <span>
+                        {tour?.title || booking.tourSlug} · {booking.pnr} ·{" "}
+                        {booking.totalGuests}{" "}
+                        {booking.totalGuests === 1 ? "persona" : "persone"}
+                        {booking.totalCents > 0
+                          ? ` · ${formatMoney(booking.totalCents, booking.currency)}`
+                          : ""}
+                      </span>
+                      <small>
+                        Inserita {date(booking.createdAt)}
+                        {departure ? ` · partenza ${date(departure.startsAt)}` : ""}
+                      </small>
+                    </Link>
+
+                    {state !== "cancelled" && updateBookingStatus && (
+                      <div
+                        className={css.statusToggle}
+                        role="group"
+                        aria-label={`Stato prenotazione ${booking.pnr}`}
+                      >
+                        <button
+                          type="button"
+                          className={css.toggleConfirm}
+                          aria-pressed={isConfirmed}
+                          disabled={busy || isConfirmed}
+                          onClick={() =>
+                            void updateBookingStatus(booking.pnr, "confirmed")
+                          }
+                        >
+                          Confermato
+                        </button>
+                        <button
+                          type="button"
+                          className={css.toggleUnconfirmed}
+                          aria-pressed={!isConfirmed}
+                          disabled={busy || !isConfirmed}
+                          onClick={() =>
+                            void updateBookingStatus(booking.pnr, "pending")
+                          }
+                        >
+                          Non confermato
+                        </button>
+                      </div>
+                    )}
+                  </li>
+                );
+              })
+            ) : (
+              <li className={css.empty}>
+                <p>Nessuna prenotazione in questa vista.</p>
+              </li>
+            )}
+          </ul>
+
+          <footer className={recordsCss.drawerFooter}>
+            <Link href="/admin/prenotazioni" className="button-secondary">
+              Tutte le prenotazioni
+            </Link>
+            <button
+              type="button"
+              className="button-primary"
+              onClick={() => setRecentOpen(false)}
+            >
+              Chiudi
+            </button>
+          </footer>
+        </RecordDrawer>
+      )}
       {inquiry && (
         <InquiryDrawer
           item={inquiry}
