@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { gunzipSync } from "node:zlib";
 import sharp from "sharp";
 import { rm } from "node:fs/promises";
 const base = process.env.TEST_URL || "http://localhost:3101";
@@ -34,6 +35,16 @@ assert.equal(login.status, 200);
 cookie = login.headers.get("set-cookie").split(";")[0];
 const state = await call("/api/platform/admin/state", undefined, "GET");
 assert.equal(state.bookings.length, 0, "QA database must be fresh");
+const workspaceResponse = await fetch(base + "/api/platform/admin/state?view=workspace", {
+  headers: { Cookie: cookie, Accept: "application/gzip, application/json" },
+});
+assert.equal(workspaceResponse.status, 200);
+assert.equal(workspaceResponse.headers.get("content-type"), "application/gzip");
+assert.match(workspaceResponse.headers.get("cache-control"), /no-store/);
+const workspace = JSON.parse(gunzipSync(Buffer.from(await workspaceResponse.arrayBuffer())));
+assert.equal(workspace.staffUsers, undefined);
+assert.deepEqual(workspace.bookings, state.bookings);
+assert.ok((await call("/api/platform/admin/staff", undefined, "GET")).users.some((user) => user.isSelf));
 await call(
   "/api/platform/admin/affiliate",
   {
@@ -70,6 +81,12 @@ const input = {
   termsAccepted: true,
   whatsappConsent: true,
 };
+const selectedSlot = new URLSearchParams({
+  tour: input.items[0].tourSlug,
+  slot: input.items[0].slotId,
+});
+const scopedCatalog = await call(`/api/platform/catalog?${selectedSlot}`, undefined, "GET");
+assert.deepEqual(scopedCatalog.tours[0].slots.map((slot) => slot.id), [input.items[0].slotId]);
 const quote = await call("/api/platform/quote", {
   items: input.items,
   affiliateCode: "QAHOTEL",

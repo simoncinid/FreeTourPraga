@@ -182,6 +182,17 @@ export async function transaction<T>(
     { maxWait: 15000, timeout: 15000 },
   );
 }
+export async function checkStorage() {
+  if (localMode()) {
+    if (process.env.NODE_ENV === "production")
+      throw new Error("Archivio locale vietato in produzione");
+    await readLocalRaw();
+    return;
+  }
+  if (!hasProductionDatabase()) throw new Error("DATABASE_URL PostgreSQL richiesta");
+  await database().$queryRaw`SELECT id FROM "PlatformState" WHERE id = 'main'`;
+}
+
 export async function readState({ generateSlots = true } = {}): Promise<PlatformState> {
   if (localMode()) {
     if (process.env.NODE_ENV === "production")

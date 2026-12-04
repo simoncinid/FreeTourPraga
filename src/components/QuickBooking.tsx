@@ -1,5 +1,6 @@
 "use client";
 
+import { platformJsonHeaders, readPlatformJson } from "@/lib/platform-json";
 import {
   categoriesFor,
   categoryTitle,
@@ -32,13 +33,19 @@ const dayFormatter = new Intl.DateTimeFormat("en-CA", {
 });
 const dayKey = (value: string) => dayFormatter.format(new Date(value));
 
-async function fetchTour(slug: string, signal?: AbortSignal): Promise<Tour> {
-  const response = await fetch(`/api/platform/catalog?tour=${encodeURIComponent(slug)}`, {
+async function fetchTour(
+  slug: string,
+  { signal, slotId }: { signal?: AbortSignal; slotId?: string } = {},
+): Promise<Tour> {
+  const query = new URLSearchParams({ tour: slug });
+  if (slotId) query.set("slot", slotId);
+  const response = await fetch(`/api/platform/catalog?${query}`, {
     cache: "no-store",
     signal,
+    headers: platformJsonHeaders(),
   });
   if (!response.ok) throw new Error("Non riusciamo a verificare i posti. Riprova tra poco.");
-  const { tours } = await response.json() as { tours: Tour[] };
+  const { tours } = await readPlatformJson(response) as { tours: Tour[] };
   const tour = tours[0];
   if (!tour) throw new Error("Tour non disponibile.");
   return tour;
@@ -84,7 +91,7 @@ export function QuickBooking({
   useEffect(() => {
     if (!loadAvailability) return;
     const controller = new AbortController();
-    fetchTour(tour.slug, controller.signal).then((fresh) => {
+    fetchTour(tour.slug, { signal: controller.signal }).then((fresh) => {
       if (controller.signal.aborted) return;
       setCurrentTour(fresh);
       setAvailabilityStatus("ready");
@@ -158,9 +165,12 @@ export function QuickBooking({
     setBusy(true);
     setError("");
     try {
-      const fresh = await fetchTour(tour.slug);
-      const freshSlot = fresh.slots.find((slot) => slot.id === slotId);
-      setCurrentTour(fresh);
+      const fresh = await fetchTour(tour.slug, { slotId });
+      const freshSlot = fresh.slots[0];
+      setCurrentTour((current) => ({
+        ...fresh,
+        slots: current.slots.flatMap((slot) => slot.id === slotId ? fresh.slots : [slot]),
+      }));
       if (
         fresh.operationalReviewRequired ||
         !freshSlot ||

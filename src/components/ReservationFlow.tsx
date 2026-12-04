@@ -1,4 +1,5 @@
 "use client";
+import { platformJsonHeaders, readPlatformJson } from "@/lib/platform-json";
 import ui from "./public-ui.module.css";
 import { ChevronUp, Compass, Trash2, X } from "lucide-react";
 import Link from "next/link";
@@ -65,8 +66,8 @@ export function ReservationFlow({ mode }: { mode: "cart" | "checkout" }) {
   });
   const key = useRef("");
   useEffect(() => {
-    fetch("/api/platform/catalog")
-      .then((r) => r.json())
+    fetch("/api/platform/catalog", { headers: platformJsonHeaders() })
+      .then(readPlatformJson)
       .then((d) => {
         if (d.settings) setRules(d.settings);
       })

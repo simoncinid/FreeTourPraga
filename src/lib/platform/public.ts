@@ -3,7 +3,6 @@ import { cache } from "react";
 import { readPublicEditorial, readState } from "./store";
 import { mergeContentPages, siteContent, type SiteContent } from "./content";
 import { guidePath } from "../public-paths";
-import type { Tour } from "../types";
 import { generateScheduledSlots, publicTour } from "./scheduling";
 const editorial = cache(async () => {
   const snapshot = await readPublicEditorial();
@@ -44,16 +43,6 @@ export const catalog = cache(async () => {
   return state.tours.filter((tour) => tour.published)
     .map((tour) => withAvailability(state, tour, bookedSlots));
 });
-
-export function dailyAvailability(tour: Pick<Tour, "slots">) {
-  const capacityByDay = new Map<string, number>();
-  for (const slot of tour.slots) {
-    const day = slot.startsAt.slice(0, 10);
-    const remaining = slot.capacity - slot.reserved;
-    capacityByDay.set(day, Math.max(capacityByDay.get(day) ?? 0, remaining));
-  }
-  return [...capacityByDay];
-}
 
 export const publicTourBySlug = cache(async (slug: string) => {
   const state = await catalogState();

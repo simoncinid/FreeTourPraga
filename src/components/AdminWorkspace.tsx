@@ -1,4 +1,5 @@
 "use client";
+import { platformJsonHeaders, readPlatformJson } from "@/lib/platform-json";
 import { AdminOverview } from "./AdminOverview";
 import { InquiriesManager } from "./InquiriesManager";
 import { AdminNotice } from "./AdminNotice";
@@ -123,7 +124,6 @@ const ContentWorkspace = dynamic(
 
 type Data = Omit<PlatformState, "orders" | "rateLimits" | "events"> & {
   role: string;
-  staffUsers?: StaffPublic[];
   siteContent: SiteContent;
   integrations: Record<string, boolean>;
 };
@@ -647,6 +647,7 @@ export function AdminWorkspace() {
   const searchParams = useSearchParams();
   const [data, setData] = useState<Data | null>(null),
     [message, setMessage] = useState(""),
+    [staffUsers, setStaffUsers] = useState<StaffPublic[] | null>(null),
     [busy, setBusy] = useState(false),
     [search, setSearch] = useState(""),
     [affiliateModal, setAffiliateModal] = useState<"new" | Affiliate | null>(
@@ -751,16 +752,17 @@ export function AdminWorkspace() {
   );
   const load = useCallback(
     async (signal?: AbortSignal) => {
-      const r = await fetch("/api/platform/admin/state", {
+      const r = await fetch("/api/platform/admin/state?view=workspace", {
         credentials: "same-origin",
         cache: "no-store",
         signal,
+        headers: platformJsonHeaders(),
       });
       if (r.status === 401) {
         router.replace("/accesso");
         return;
       }
-      const d = await r.json();
+      const d = await readPlatformJson(r);
       if (!r.ok) throw Error(d.error);
       setData(d);
     },
@@ -782,6 +784,25 @@ export function AdminWorkspace() {
     document.addEventListener("visibilitychange", onVisible);
     return () => document.removeEventListener("visibilitychange", onVisible);
   }, [load]);
+  useEffect(() => {
+    if (section !== "utenti") return;
+    const controller = new AbortController();
+    fetch("/api/platform/admin/staff", { cache: "no-store", signal: controller.signal })
+      .then(async (response) => {
+        if (response.status === 401) {
+          router.replace("/accesso");
+          return;
+        }
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || "Caricamento account non riuscito.");
+        if (!controller.signal.aborted) setStaffUsers(result.users);
+      })
+      .catch((error: Error) => {
+        if (!controller.signal.aborted) setMessage(error.message);
+      });
+    return () => controller.abort();
+  }, [router, section]);
+
   async function mutate(route: string, body: unknown, method = "POST") {
     setBusy(true);
     setMessage("");
@@ -801,7 +822,8 @@ export function AdminWorkspace() {
             ? d.error
             : `Salvataggio non riuscito (${r.status})`,
         );
-      await load();
+      if (route === "staff") setStaffUsers(d.users);
+      else await load();
       setMessage("Operazione completata.");
       return d;
     } catch (e) {
@@ -1946,15 +1968,15 @@ export function AdminWorkspace() {
                   onArticleCreated={() => setArticlesCreateKey(0)}
                 />
               )}
-              {section === "utenti" && (
+              {section === "utenti" && (staffUsers ? (
                 <StaffAccounts
-                  users={data.staffUsers ?? []}
+                  users={staffUsers}
                   busy={busy}
                   save={(body, method) => mutate("staff", body, method)}
                   composeOpen={staffComposeOpen}
                   onComposeChange={setStaffComposeOpen}
                 />
-              )}
+              ) : <p role="status">Caricamento account staff…</p>)}
               {section === "supporto" && (
                 <SupportTickets
                   tickets={data.tickets ?? []}

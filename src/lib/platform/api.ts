@@ -1,4 +1,5 @@
 import { formatMoney } from "../format";
+import { compressedJsonType } from "../platform-json";
 import { applyVisualPatches, visualPatchSchema } from "./visual-content";
 import { jsonEqual } from "../json-equal";
 import {
@@ -9,6 +10,8 @@ import {
   csvCell,
 } from "./partners";
 import { createHash } from "node:crypto";
+import { promisify } from "node:util";
+import { gzip } from "node:zlib";
 import {
   applyAnnualClosures,
   applyOneOffClosures,
@@ -25,7 +28,7 @@ import { sanitizeRichText } from "../rich-text";
 import { tourGalleryImages } from "../tour-gallery";
 import { publicTourBySlug } from "./public";
 import QRCode from "qrcode";
-import { audit, localMode, readState, transaction } from "./store";
+import { audit, checkStorage, localMode, readState, transaction } from "./store";
 import type { PlatformState } from "./model";
 import { inferredTourCode } from "../tour-code";
 import {
@@ -119,6 +122,24 @@ function tourBrief(tour: PlatformState["tours"][number]) {
 }
 const ok = (data: unknown) =>
   NextResponse.json(data, { headers: { "Cache-Control": "no-store" } });
+const gzipJson = promisify(gzip);
+
+async function largeJson(request: Request, data: unknown) {
+  const headers = { "Cache-Control": "no-store", Vary: "Accept" };
+  const formats = request.headers.get("accept")?.split(",").map((format) => format.trim());
+  if (!formats?.includes(compressedJsonType)) return NextResponse.json(data, { headers });
+  const json = Buffer.from(JSON.stringify(data));
+  if (json.length < 1024) {
+    return new NextResponse(json, { headers: { ...headers, "Content-Type": "application/json" } });
+  }
+  // Next's route response adapter strips Content-Encoding. Send an explicit
+  // gzip representation only to clients that can decode it themselves.
+  const compressed = await gzipJson(json, { level: 4 });
+  return new NextResponse(new Uint8Array(compressed), {
+    headers: { ...headers, "Content-Type": compressedJsonType },
+  });
+}
+
 export async function platformApi(request: Request, path: string[]) {
   try {
     checkOrigin(request);
@@ -126,7 +147,7 @@ export async function platformApi(request: Request, path: string[]) {
     const route = path.join("/");
     const method = request.method;
     if (route === "health") {
-      await readState();
+      await checkStorage();
       return ok({
         status: "ok",
         storage: localMode() ? "local-preview" : "postgresql",
@@ -137,10 +158,13 @@ export async function platformApi(request: Request, path: string[]) {
       if (slug) {
         const tour = await publicTourBySlug(slug);
         if (!tour) throw new HttpError(404, "Tour non disponibile");
-        return ok({ tours: [tour] });
+        const slot = url.searchParams.get("slot");
+        return largeJson(request, {
+          tours: [slot ? { ...tour, slots: tour.slots.filter(({ id }) => id === slot) } : tour],
+        });
       }
       const s = await readState();
-      return ok({
+      return largeJson(request, {
         tours: s.tours
           .filter((t) => t.published)
           .map((t) => ({
@@ -367,18 +391,20 @@ export async function platformApi(request: Request, path: string[]) {
             : await uploadMedia(request),
         );
       if (route === "admin/state" && method === "GET") {
-        const [s, staff] = await Promise.all([readState(), listStaffAccounts()]);
-        const content = siteContent(s.siteContent, s.pages);
-        const staffUsers = toPublicStaff(staff, user.email);
-        return ok({
+        const workspace = url.searchParams.get("view") === "workspace";
+        const [s, staff] = await Promise.all([
+          readState(),
+          workspace ? Promise.resolve(undefined) : listStaffAccounts(),
+        ]);
+        const snapshot = {
           ...s,
           rateLimits: undefined,
           events: undefined,
           orders: undefined,
           bookings: s.bookings.map(({ tokenHash, ...b }) => b),
           role: user.role,
-          staffUsers,
-          siteContent: content,
+          ...(staff ? { staffUsers: toPublicStaff(staff, user.email) } : {}),
+          siteContent: siteContent(s.siteContent, s.pages),
           pages: s.pages,
           integrations: {
             database: !localMode(),
@@ -388,7 +414,8 @@ export async function platformApi(request: Request, path: string[]) {
             whatsapp: false,
             imap: false,
           },
-        });
+        };
+        return workspace ? largeJson(request, snapshot) : ok(snapshot);
       }
       if (route === "admin/partners/stats" && method === "GET") {
         const period = partnerPeriodSchema.parse({

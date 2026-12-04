@@ -9,7 +9,8 @@ import { Suspense } from "react";
 import { AddedToCartBanner } from "@/components/AddedToCartBanner";
 import { JsonLd } from "@/components/JsonLd";
 import { TourFilters } from "@/components/TourFilters";
-import { catalog, dailyAvailability, publicPage } from "@/lib/platform/public";
+import { dailyAvailability } from "@/lib/tour-availability";
+import { catalog, publicPage } from "@/lib/platform/public";
 export const dynamic = "force-dynamic";
 import { absoluteUrl, site } from "@/lib/site";
 

@@ -7,6 +7,7 @@ import { SlotDatePicker } from "@/components/SlotDatePicker";
 import { TourCard } from "@/components/TourCard";
 import { scrollWindowToTop } from "@/lib/scroll-window";
 import type { Tour } from "@/lib/types";
+import { availabilityDays, type AvailabilityRange } from "@/lib/tour-availability";
 
 const PAGE_SIZE_DESKTOP = 6;
 const PAGE_SIZE_MOBILE = 3;
@@ -14,7 +15,7 @@ const PAGE_SIZE_MOBILE = 3;
 export function TourFilters({
   entries,
 }: {
-  entries: { tour: Tour; availability: [day: string, remaining: number][] }[];
+  entries: { tour: Tour; availability: AvailabilityRange[] }[];
 }) {
   const [category, setCategory] = useState("all");
   const [date, setDate] = useState("");
@@ -33,14 +34,16 @@ export function TourFilters({
     return () => mq.removeEventListener("change", update);
   }, []);
   const dates = useMemo(
-    () => [...new Set(entries.flatMap(({ availability }) => availability.map(([day]) => day)))].sort(),
+    () => availabilityDays(entries.flatMap(({ availability }) => availability)),
     [entries],
   );
   const visibleTours = useMemo(
     () => entries.filter(({ tour, availability }) => {
       if (category !== "all" && tour.category !== category) return false;
       if (!date && guests === "1") return true;
-      return availability.some(([day, remaining]) => (!date || day === date) && remaining >= Number(guests));
+      return availability.some(([first, last, remaining]) =>
+        (!date || (date >= first && date <= last)) && remaining >= Number(guests),
+      );
     }).map(({ tour }) => tour),
     [entries, category, date, guests],
   );
