@@ -328,7 +328,15 @@ test("mixed checkout acknowledges all items and only expires held seats awaiting
   assert.match(state.jobs.find((job) =>
     job.bookingPnr === freeBooking.pnr && job.to === freeBooking.email,
   )!.text!, /Abbiamo ricevuto/);
-  assert.ok(state.jobs.some((job) => job.bookingPnr === order.pnrs[0] && job.key.includes(":Ricevuta:")));
+  for (const [index, pnr] of order.pnrs.entries()) {
+    const receipt = state.jobs.find((job) => job.key.startsWith(`email-admin:${pnr}:Ricevuta:`));
+    assert.ok(receipt);
+    assert.equal(receipt.from, "info@it.freetourpraga.com");
+    assert.equal(receipt.subject, "Reserva freetourpraga.com italiano");
+    const expectedTotal = ["29 EUR", "0 EUR"][index];
+    assert.ok(receipt.text!.includes(`\nTotal a pagar: ${expectedTotal}\n`));
+    assert.match(receipt.text!, /\nAfiliado: \[wp_affiliates\]\nMensaje:\n/);
+  }
   releaseExpired(state, Date.parse(order.expiresAt) + 1);
   const paidSlot = state.tours[0].slots.find(({ id }) => id === normal.items[0].slotId)!;
   assert.equal(paidSlot.reserved, 0);

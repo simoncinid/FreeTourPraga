@@ -217,6 +217,21 @@ try {
   const parsedEmails = await Promise.all(
     capturedEmails.map((raw) => simpleParser(raw)),
   );
+  const uwtReceipts = parsedEmails.filter((message) =>
+    message.subject === "Reserva freetourpraga.com italiano",
+  );
+  assert.ok(uwtReceipts.length >= 2, "SMTP must deliver UWT booking notifications");
+  for (const message of uwtReceipts) {
+    assert.equal(message.from?.value[0]?.address, "info@it.freetourpraga.com");
+    assert.deepEqual(
+      message.text?.split(/\r?\n/, 12).map((line) => line.split(":", 1)[0]),
+      [
+        "Tour", "De", "Email", "Teléfono", "Fecha", "Hora",
+        "Cantidad de personas", "Niños", "Total a pagar",
+        "Idioma del Tour", "Afiliado", "Mensaje",
+      ],
+    );
+  }
   assert.ok(
     parsedEmails.some((message) =>
       message.attachments.some(

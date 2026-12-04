@@ -91,40 +91,24 @@ export const EMAIL_PLACEHOLDER_HELP: Record<
 };
 
 /** Corpo admin identico a CF7 mail 1: UWT fa parsing riga per riga. */
-export function defaultAdminEmailTemplate(): {
-  subject: string;
-  text: string;
-} {
+export function defaultAdminEmailTemplate(): EmailTemplates["admin"] {
   return {
+    from: "info@it.freetourpraga.com",
     subject: UWT_ADMIN_SUBJECT,
     text: [
       "Tour: {uwtTour}",
-      "",
       "De: {nome}",
-      "",
       "Email: {email}",
-      "",
       "Teléfono: {telefono}",
-      "",
       "Fecha: {fecha}",
-      "",
       "Hora: {hora}",
-      "",
       "Cantidad de personas: {cantidad}",
-      "",
       "Niños: {ninos}",
-      "",
       "Total a pagar: {totalPagar}",
-      "",
       "Idioma del Tour: italiano",
-      "",
       "Afiliado: {afiliado}",
-      "",
       "Mensaje:",
       "{note}",
-      "",
-      "--",
-      "Este e-mail se ha enviado vía FORMULARIO DE RESERVAS desde Free Tour Praga https://freetourpraga.com",
     ].join("\n"),
   };
 }
@@ -357,23 +341,6 @@ function asTemplate(
   };
 }
 
-/** Solo i template pre-UWT/CF7: dopo la migrazione le modifiche del gestionale restano. */
-function isLegacyUwtAdminTemplate(admin: {
-  subject?: string;
-  text?: string;
-}): boolean {
-  const subject = admin.subject || "";
-  const text = admin.text || "";
-  if (!subject.trim() || !text.trim()) return true;
-  if (subject.includes("{pnr}") || subject.includes("{kind}")) return true;
-  if (text.includes("Stato:") || text.includes("\nPNR:") || text.includes("PNR: {pnr}"))
-    return true;
-  if (!text.includes("Teléfono:") && !text.includes("Telefono:")) return true;
-  if (!text.includes("Cantidad de personas:") && !text.includes("Adulti:"))
-    return true;
-  return false;
-}
-
 function isLegacyConfirmedTemplate(template: EmailKindTemplate): boolean {
   return (
     (template.subject.includes("{kind}") &&
@@ -396,24 +363,6 @@ export function normalizeEmailTemplates(raw: unknown, configured = false): Email
   const defaults = defaultEmailTemplates();
   if (!raw || typeof raw !== "object") return defaults;
   const value = raw as Partial<EmailTemplates>;
-  const adminRaw =
-    value.admin && typeof value.admin === "object"
-      ? (value.admin as { subject?: string; text?: string })
-      : {};
-  const admin = !adminRaw.subject?.trim() || !adminRaw.text?.trim() || (!configured && isLegacyUwtAdminTemplate(adminRaw))
-    ? defaults.admin
-    : {
-        subject: adminRaw.subject!.trim(),
-        text: adminRaw.text!.trim(),
-      };
-  Object.assign(admin, { from: value.admin?.from, recipients: value.admin?.recipients });
-  // Migrazione one-shot dei testi vecchi; da lì in poi vale ciò che salvi nel gestionale.
-  if (!configured && adminRaw.text?.includes("Telefono:") && !adminRaw.text.includes("Teléfono:")) {
-    admin.text = admin.text.replaceAll("Telefono:", "Teléfono:");
-  }
-  if (!configured && admin.text.includes("Tour: {tour}") && !admin.text.includes("{uwtTour}")) {
-    admin.text = admin.text.replaceAll("Tour: {tour}", "Tour: {uwtTour}");
-  }
   const confirmed = asTemplate(value.confirmed, defaults.confirmed);
   if (!configured && isLegacyConfirmedTemplate(confirmed)) Object.assign(confirmed, defaults.confirmed);
   const cancelled = asTemplate(value.cancelled, defaults.cancelled);
@@ -429,7 +378,7 @@ export function normalizeEmailTemplates(raw: unknown, configured = false): Email
     cancelled,
     expired: asTemplate(value.expired, defaults.expired),
     refunded: asTemplate(value.refunded, defaults.refunded),
-    admin,
+    admin: { ...defaults.admin, recipients: value.admin?.recipients },
   };
 }
 

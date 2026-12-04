@@ -15,6 +15,7 @@ describe("UWT / CF7 admin email contract", () => {
   it("keeps the exact admin subject expected by UWT", () => {
     assert.equal(defaultEmailTemplates().admin.subject, UWT_ADMIN_SUBJECT);
     assert.equal(UWT_ADMIN_SUBJECT, "Reserva freetourpraga.com italiano");
+    assert.equal(defaultEmailTemplates().admin.from, "info@it.freetourpraga.com");
   });
 
   it("renders the Spanish field labels UWT parses", () => {
@@ -31,7 +32,7 @@ describe("UWT / CF7 admin email contract", () => {
       afiliado: "2",
       note: "Prova UWT",
     });
-    for (const line of [
+    assert.deepEqual(text.split("\n"), [
       "Tour: Tour del Castillo en italiano",
       "De: Diego Test",
       "Email: simoncinidiego10@gmail.com",
@@ -45,12 +46,7 @@ describe("UWT / CF7 admin email contract", () => {
       "Afiliado: 2",
       "Mensaje:",
       "Prova UWT",
-    ]) {
-      assert.match(text, new RegExp(line.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
-    }
-    assert.doesNotMatch(text, /Stato:/);
-    assert.doesNotMatch(text, /PNR:/);
-    assert.doesNotMatch(text, /Gestione:/);
+    ]);
   });
 
   it("maps official tour slugs to CF7 UWT names and customer subjects", () => {
@@ -86,10 +82,12 @@ describe("UWT / CF7 admin email contract", () => {
     assert.equal(normalized.confirmed.subject, "{customerSubject}");
   });
 
-  it("keeps gestionale edits after migration", () => {
+  it("keeps the UWT format and sender fixed while preserving custom routing and customer templates", () => {
     const normalized = normalizeEmailTemplates({
       admin: {
-        subject: UWT_ADMIN_SUBJECT,
+        from: "info@freetourpraga.com",
+        recipients: ["uwt@example.com"],
+        subject: "Nuova prenotazione",
         text: "Tour: {uwtTour}\n\nDe: {nome}\n\nTeléfono: {telefono}\n\nCantidad de personas: {cantidad}\nTESTO GESTIONALE",
       },
       confirmed: {
@@ -108,7 +106,10 @@ describe("UWT / CF7 admin email contract", () => {
         html: "<p>Modificata</p>",
       },
     });
-    assert.match(normalized.admin.text, /TESTO GESTIONALE/);
+    assert.deepEqual(normalized.admin, {
+      ...defaultEmailTemplates().admin,
+      recipients: ["uwt@example.com"],
+    });
     assert.match(normalized.confirmed.text, /conferma custom/);
     assert.equal(
       normalized.cancelled.subject,

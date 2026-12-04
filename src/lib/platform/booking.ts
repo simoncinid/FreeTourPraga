@@ -38,7 +38,7 @@ import {
   normalizeSettings,
   renderEmailTemplate,
 } from "./email-templates";
-import { cf7MailForSlug, UWT_ADMIN_SUBJECT } from "./cf7-mail-map";
+import { cf7MailForSlug } from "./cf7-mail-map";
 export type CheckoutInput = z.infer<typeof checkoutSchema>;
 export function enqueue(
   s: PlatformState,
@@ -298,24 +298,17 @@ export function notification(s: PlatformState, b: Reservation, kind: string) {
   if (adminTo &&
       (kind === "Ricevuta" || kind === "Confermata") &&
       !s.jobs.some((job) => job.bookingPnr === b.pnr && job.key.startsWith("email-admin:") && /:(Ricevuta|Confermata):/.test(job.key))) {
-    // Oggetto/corpo dal gestionale (default CF7/UWT). Non hardcodare: altrimenti «Salva testi email» non ha effetto.
     enqueue(s, {
       key: `email-admin:${b.pnr}:${kind}:${randomUUID()}`,
       type: "email",
       bookingPnr: b.pnr,
       to: adminTo,
       from: adminTemplate.from,
-      subject: renderEmailTemplate(
-        settings.emailTemplates.admin.subject || UWT_ADMIN_SUBJECT,
-        vars,
-      ),
-      text: renderEmailTemplate(
-        settings.emailTemplates.admin.text.replaceAll(
-          "EUR {totale}",
-          "{totale}",
-        ),
-        vars,
-      ),
+      subject: adminTemplate.subject,
+      text: renderEmailTemplate(adminTemplate.text, {
+        ...vars,
+        afiliado: afiliado || "[wp_affiliates]",
+      }),
       runAt: new Date().toISOString(),
     });
   } else if (
@@ -323,36 +316,15 @@ export function notification(s: PlatformState, b: Reservation, kind: string) {
     (kind === "Cancellata" || kind === "Cancellata e rimborso richiesto")
   ) {
     const cancelAdminSubject = `Cancellazione freetourpraga.com italiano · ${b.pnr}`;
-    const cancelAdminText = settings.emailTemplates.admin.text.includes(
-      "{uwtTour}",
-    )
-      ? renderEmailTemplate(
-          [
-            `Cancellazione: ${kind}`,
-            settings.emailTemplates.admin.text,
-            `--`,
-            `Nota: oggetto «${cancelAdminSubject}» (diverso da conferma UWT).`,
-          ].join("\n\n"),
-          vars,
-        )
-      : [
-          `Cancellazione prenotazione ${b.pnr}`,
-          `Stato: ${kind}`,
-          `Tour: ${cf7.uwtTourName}`,
-          `De: ${b.name}`,
-          `Email: ${b.email}`,
-          `Teléfono: ${b.phone}`,
-          `Fecha: ${fecha}`,
-          `Hora: ${hora}`,
-          `Cantidad de personas: ${pax.cantidad}`,
-          `Niños: ${pax.ninos}`,
-          `Total a pagar: ${formatTotalPagar(b)}`,
-          `Idioma del Tour: italiano`,
-          `Afiliado: ${afiliado}`,
-          `Mensaje: ${b.notes || ""}`,
-          `--`,
-          `Nota operativa: oggetto diverso da «${UWT_ADMIN_SUBJECT}» per non creare una nuova prenotazione in UWT.`,
-        ].join("\n");
+    const cancelAdminText = renderEmailTemplate(
+      [
+        `Cancellazione: ${kind}`,
+        adminTemplate.text,
+        "--",
+        `Nota: oggetto «${cancelAdminSubject}» (diverso da conferma UWT).`,
+      ].join("\n\n"),
+      vars,
+    );
     const cancelTemplate = settings.emailTemplates.adminCancelled;
     enqueue(s, {
       key: `email-admin:${b.pnr}:${kind}:${randomUUID()}`,

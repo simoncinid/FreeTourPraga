@@ -55,7 +55,7 @@ const templates: { key: EditKey; name: string; description: string }[] = [
   {
     key: "admin",
     name: "Avviso operativo · UWT",
-    description: "Comunicazione a staff e portali",
+    description: "Notifica di prenotazione con formato e mittente fissi per UWT",
   },
   {
     key: "footer",
@@ -619,6 +619,7 @@ export function AdminEmailCenter({
                     <input
                       className="text-input"
                       value={selected?.subject || ""}
+                      readOnly={editing === "admin"}
                       onChange={(event) =>
                         update("subject", event.target.value)
                       }
@@ -631,6 +632,7 @@ export function AdminEmailCenter({
                     <label className={css.field}>
                       Mittente
                       <input className="text-input" type="email" value={selected?.from ?? ""} placeholder="Mittente predefinito del provider"
+                        readOnly={editing === "admin"}
                         onChange={(event) => updateRouting("from", event.target.value || undefined)} />
                     </label>
                     <label className={css.field}>
@@ -650,7 +652,7 @@ export function AdminEmailCenter({
                     ...(editing !== "admin" && editing !== "footer"
                       ? [["html", "HTML"]]
                       : []),
-                    ["help", "Variabili"],
+                    ...(editing !== "admin" ? [["help", "Variabili"]] : []),
                   ].map(([key, label]) => (
                     <button
                       key={key}
@@ -676,14 +678,6 @@ export function AdminEmailCenter({
                         </li>
                       ))}
                     </ul>
-                    {editing === "admin" ? (
-                      <p>
-                        Questo è il messaggio operativo per UWT: conserva
-                        l’oggetto{" "}
-                        <strong>Reserva freetourpraga.com italiano</strong> e la
-                        riga <code>Tour: {"{uwtTour}"}</code>.
-                      </p>
-                    ) : null}
                   </div>
                 ) : (
                   <label
@@ -695,6 +689,7 @@ export function AdminEmailCenter({
                         : "Contenuto del messaggio"}
                     </span>
                     <textarea
+                      readOnly={editing === "admin"}
                       aria-label={
                         editorTab === "html"
                           ? "HTML del template"
