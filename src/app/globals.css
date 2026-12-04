@@ -8816,12 +8816,30 @@ button.admin-modal-close:hover {
 .admin-shell .bookings-date-range .button-secondary {
   align-self: flex-end;
 }
+.admin-shell .bookings-filters-body {
+  grid-template-columns: minmax(240px, 1.5fr) repeat(4, minmax(150px, 1fr));
+}
+.admin-shell .bookings-date-range > label {
+  flex: 0 1 165px;
+  min-width: 145px;
+}
+.bookings-date-range-presets {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: flex-end;
+  gap: 0.5rem;
+}
 .bookings-date-range-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
   gap: 0.5rem;
   margin-left: auto;
+}
+@media (min-width: 1100px) {
+  .admin-shell .bookings-date-range {
+    flex-wrap: nowrap;
+  }
 }
 .admin-shell .bookings-date-range-actions :is(.button-primary, .button-secondary) {
   align-self: flex-end;

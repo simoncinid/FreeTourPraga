@@ -1666,7 +1666,7 @@ export function AdminWorkspace() {
                         </span>
                         <ChevronDown size={16} />
                       </summary>
-                      <div className="bookings-filters-body grid gap-2 px-3 pt-3 md:grid-cols-2 xl:grid-cols-6">
+                      <div className="bookings-filters-body grid gap-2 px-3 pt-3 md:grid-cols-2 xl:grid-cols-5">
                         <Field
                           label="Cerca nome, PNR, email"
                           value={search}
@@ -1723,13 +1723,15 @@ export function AdminWorkspace() {
                             {Object.entries(paymentLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                           </select>
                         </label>
-                        <Field label="Dal" type="date" value={fromDate} onChange={(from) => setBookingFilters({ from })} />
-                        <Field label="Al" type="date" value={toDate} onChange={(to) => setBookingFilters({ to })} />
                       </div>
                       <div className="bookings-date-range flex flex-wrap items-end gap-2 px-3 pt-2 pb-3">
-                        {([[0, "Oggi"], [-1, "Ieri"], [1, "Domani"]] as const).map(([offset, label]) => (
-                          <button key={label} type="button" className="button-secondary" onClick={() => selectDatePreset(offset)}>{label}</button>
-                        ))}
+                        <Field label="Dal" type="date" value={fromDate} onChange={(from) => setBookingFilters({ from })} />
+                        <Field label="Al" type="date" value={toDate} onChange={(to) => setBookingFilters({ to })} />
+                        <div className="bookings-date-range-presets">
+                          {([[0, "Oggi"], [-1, "Ieri"], [1, "Domani"]] as const).map(([offset, label]) => (
+                            <button key={label} type="button" className="button-secondary" onClick={() => selectDatePreset(offset)}>{label}</button>
+                          ))}
+                        </div>
                         {(fromDate || toDate) && <button type="button" className="button-secondary" onClick={() => setBookingFilters({ from: "", to: "" })}>Azzera intervallo</button>}
                         <div className="bookings-date-range-actions">
                           <Link
