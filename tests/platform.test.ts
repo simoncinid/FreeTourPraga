@@ -332,7 +332,7 @@ test("mixed checkout acknowledges all items and only expires held seats awaiting
     const receipt = state.jobs.find((job) => job.key.startsWith(`email-admin:${pnr}:Ricevuta:`));
     assert.ok(receipt);
     assert.match(receipt.from!, /^".+  \d{2}\/\d{2}\/\d{4}" <info@it\.freetourpraga\.com>$/);
-    assert.equal(receipt.subject, "Reserva freetourpraga.com italiano");
+    assert.equal(receipt.subject, "Reserva it.freetourpraga.com italiano");
     const expectedTotal = ["29 EUR", "0 EUR"][index];
     assert.ok(receipt.text!.includes(`\nTotal a pagar: ${expectedTotal}\n`));
     assert.ok(receipt.html!.includes(`<p>Total a pagar: ${expectedTotal}</p>`));

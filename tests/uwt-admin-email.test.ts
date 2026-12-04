@@ -14,7 +14,7 @@ import {
 describe("UWT / CF7 admin email contract", () => {
   it("keeps the exact admin subject expected by UWT", () => {
     assert.equal(defaultEmailTemplates().admin.subject, UWT_ADMIN_SUBJECT);
-    assert.equal(UWT_ADMIN_SUBJECT, "Reserva freetourpraga.com italiano");
+    assert.equal(UWT_ADMIN_SUBJECT, "Reserva it.freetourpraga.com italiano");
     assert.equal(defaultEmailTemplates().admin.from, "info@it.freetourpraga.com");
   });
 

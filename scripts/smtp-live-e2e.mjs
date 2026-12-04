@@ -155,7 +155,7 @@ for (const j of [...customerJobs, ...adminJobs]) {
 
 const admin = adminJobs.at(-1);
 assert.equal(admin.to, testEmail);
-assert.equal(admin.subject, "Reserva freetourpraga.com italiano");
+assert.equal(admin.subject, "Reserva it.freetourpraga.com italiano");
 assert.match(admin.text, /Tour: Tour del Castillo en italiano/);
 assert.match(admin.text, /Teléfono: \+393312744277/);
 assert.match(admin.text, /Cantidad de personas: 2/);
@@ -201,7 +201,7 @@ assert.ok(
   cancelAdmin && cancelAdmin.status === "sent",
   "email admin cancellazione non inviata",
 );
-assert.notEqual(cancelAdmin.subject, "Reserva freetourpraga.com italiano");
+assert.notEqual(cancelAdmin.subject, "Reserva it.freetourpraga.com italiano");
 
 console.log(
   JSON.stringify(

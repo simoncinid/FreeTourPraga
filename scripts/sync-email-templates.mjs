@@ -68,7 +68,7 @@ const renderedAdmin = renderEmailTemplate(t.admin.text, {
   note: "Salvato dal gestionale",
 });
 
-if (checks.adminSubject !== "Reserva freetourpraga.com italiano") {
+if (checks.adminSubject !== "Reserva it.freetourpraga.com italiano") {
   throw new Error(`admin subject unexpected: ${checks.adminSubject}`);
 }
 if (!checks.adminHasUwtTour || !checks.confirmedHasFecha) {

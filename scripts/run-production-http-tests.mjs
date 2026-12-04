@@ -220,7 +220,7 @@ try {
     capturedEmails.map((raw) => simpleParser(raw)),
   );
   const uwtReceipts = parsedEmails.filter((message) =>
-    message.subject === "Reserva freetourpraga.com italiano",
+    message.subject === "Reserva it.freetourpraga.com italiano",
   );
   assert.ok(uwtReceipts.length >= 2, "SMTP must deliver UWT booking notifications");
   for (const message of uwtReceipts) {
@@ -242,9 +242,10 @@ try {
     assert.ok(message.text?.trimEnd().endsWith(
       "Este e-mail se ha enviado vía FORMULARIO DE RESERVAS desde Free Tour Praga http://freetourpraga.com",
     ));
-    assert.match(message.html, /<title>Reserva freetourpraga\.com italiano<\/title>/);
+    assert.match(message.html, /<title>Reserva it\.freetourpraga\.com italiano<\/title>/);
     assert.match(message.html, /<p>Afiliado: [^<]+<\/p><p>Mensaje:/);
     assert.match(message.html, /<p>--<br>\s*Este e-mail se ha enviado vía FORMULARIO DE RESERVAS/);
+    assert.doesNotMatch(message.html, /<img\b/i);
   }
   assert.ok(
     parsedEmails.some((message) =>

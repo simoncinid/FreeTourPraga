@@ -303,7 +303,7 @@ export function notification(s: PlatformState, b: Reservation, kind: string) {
       type: "email",
       bookingPnr: b.pnr,
       to: adminTo,
-      ...renderUwtBookingEmail(adminTemplate, vars),
+      ...renderUwtBookingEmail(adminTemplate, { ...vars, note: b.notes }),
       runAt: new Date().toISOString(),
     });
   } else if (
@@ -349,8 +349,9 @@ export function renderUwtBookingEmail(template: EmailTemplates["admin"], vars: R
   const htmlValues = Object.fromEntries(
     Object.entries(values).map(([key, value]) => [key, escapeHtml(value)]),
   );
-  const paragraphs = fields.split("\n\n").map((paragraph) => {
-    const body = renderEmailTemplate(paragraph, htmlValues).trimEnd().replaceAll("\n", "<br>\n");
+  const htmlFields = fields.replace("{cantidad}", "{cantidad} ").replace("{ninos}", "{ninos} ");
+  const paragraphs = htmlFields.split("\n\n").map((paragraph) => {
+    const body = renderEmailTemplate(paragraph, htmlValues).replace(/\n+$/, "").replaceAll("\n", "<br>\n");
     return `<p>${body}</p>`;
   });
   const displayName = `${vars.nome.replace(/\s+/g, " ").trim()}  ${vars.fecha}`.replace(/[\\"]/g, "\\$&");

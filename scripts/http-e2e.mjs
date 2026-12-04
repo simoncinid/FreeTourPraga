@@ -181,7 +181,7 @@ const adminReceipts = (jobs) => jobs.filter((job) =>
 );
 assert.equal(adminReceipts(awaitingPayment.jobs).length, 2);
 for (const job of adminReceipts(awaitingPayment.jobs)) {
-  assert.equal(job.subject, "Reserva freetourpraga.com italiano");
+  assert.equal(job.subject, "Reserva it.freetourpraga.com italiano");
   assert.match(job.text, /^Tour: /);
 }
 if (process.env.HTTP_TEST_PRODUCTION === "1") {

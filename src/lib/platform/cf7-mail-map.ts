@@ -51,7 +51,7 @@ export const CF7_MAIL_BY_SLUG: Record<string, Cf7MailProfile> = {
   },
 };
 
-export const UWT_ADMIN_SUBJECT = "Reserva freetourpraga.com italiano";
+export const UWT_ADMIN_SUBJECT = "Reserva it.freetourpraga.com italiano";
 
 export function cf7MailForSlug(
   slug: string,
