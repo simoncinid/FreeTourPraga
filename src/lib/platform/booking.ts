@@ -13,7 +13,7 @@ import {
   bookingManagementProof,
   verifyBookingManagementProof,
 } from "./security";
-import type { Job, Order, PlatformState, Reservation } from "./model";
+import type { EmailTemplates, Job, Order, PlatformState, Reservation } from "./model";
 import { contentWhatsapp, siteContent } from "./content";
 import { bookingTourCode } from "../tour-code";
 import { amountPaid, fullyPaid } from "./booking-states";
@@ -303,13 +303,7 @@ export function notification(s: PlatformState, b: Reservation, kind: string) {
       type: "email",
       bookingPnr: b.pnr,
       to: adminTo,
-      from: `Free Tour Praga <${adminTemplate.from}>`,
-      subject: adminTemplate.subject,
-      text: renderEmailTemplate(adminTemplate.text, {
-        ...vars,
-        afiliado: afiliado || "[wp_affiliates]",
-        note: vars.note ? `${vars.note}\n` : "",
-      }),
+      ...renderUwtBookingEmail(adminTemplate, vars),
       runAt: new Date().toISOString(),
     });
   } else if (
@@ -349,6 +343,28 @@ export function notification(s: PlatformState, b: Reservation, kind: string) {
     }
   }
 }
+export function renderUwtBookingEmail(template: EmailTemplates["admin"], vars: Record<string, string>) {
+  const [fields, footer] = template.text.split("\n--\n");
+  const values = { ...vars, afiliado: vars.afiliado || "[wp_affiliates]" };
+  const htmlValues = Object.fromEntries(
+    Object.entries(values).map(([key, value]) => [key, escapeHtml(value)]),
+  );
+  const paragraphs = fields.split("\n\n").map((paragraph) => {
+    const body = renderEmailTemplate(paragraph, htmlValues).trimEnd().replaceAll("\n", "<br>\n");
+    return `<p>${body}</p>`;
+  });
+  const displayName = `${vars.nome.replace(/\s+/g, " ").trim()}  ${vars.fecha}`.replace(/[\\"]/g, "\\$&");
+  return {
+    from: `"${displayName}" <${template.from}>`,
+    subject: template.subject,
+    text: renderEmailTemplate(template.text, {
+      ...values,
+      note: vars.note ? `${vars.note}\n` : "",
+    }),
+    html: `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>${escapeHtml(template.subject)}</title></head><body><div>${paragraphs.join("")}<p>--<br>\n${escapeHtml(footer)}</p></div></body></html>`,
+  };
+}
+
 function escapeHtml(value: string) {
   return value
     .replaceAll("&", "&amp;")
