@@ -21,7 +21,7 @@ import {
 import { isValidMonthDay } from "./annual-closures";
 import { commissionMatured } from "./commissions";
 import { calendarOperationSchema } from "./validation";
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { z } from "zod";
 import { randomUUID } from "node:crypto";
 import { sanitizeRichText } from "../rich-text";
@@ -272,6 +272,9 @@ export async function platformApi(request: Request, path: string[]) {
       if (!key || key.length > 100)
         throw new HttpError(400, "Idempotency-Key richiesta");
       const order = await createOrder(body, key);
+      after(async () => {
+        await runJobs(order.pnrs);
+      });
       return ok({
         order: { pnrs: order.pnrs, totalCents: order.totalCents },
         confirmationUrl: "/prenotazione/confermata",
@@ -703,13 +706,15 @@ export async function platformApi(request: Request, path: string[]) {
       }
       if (route === "admin/manual" && method === "POST") {
         const input = checkoutSchema.parse(await jsonBody(request));
-        return ok(
-          await createOrder(
-            input,
-            `manual:${request.headers.get("idempotency-key") || randomUUID()}`,
-            `manual:${user.email}`,
-          ),
+        const order = await createOrder(
+          input,
+          `manual:${request.headers.get("idempotency-key") || randomUUID()}`,
+          `manual:${user.email}`,
         );
+        after(async () => {
+          await runJobs(order.pnrs);
+        });
+        return ok(order);
       }
       if (route === "admin/booking-read" && method === "PATCH") {
         const { pnr, read } = z.object({ pnr: z.string(), read: z.boolean() })

@@ -170,10 +170,28 @@ const awaitingPayment = await call(
 );
 assert.equal(
   awaitingPayment.jobs.filter((job) =>
-    receipt.order.pnrs.includes(job.bookingPnr) && job.key.includes(":Ricevuta:"),
+    receipt.order.pnrs.includes(job.bookingPnr) &&
+    job.key.startsWith(`email:${job.bookingPnr}:Ricevuta:`),
   ).length,
   2,
 );
+const adminReceipts = (jobs) => jobs.filter((job) =>
+  receipt.order.pnrs.includes(job.bookingPnr) &&
+  job.key.startsWith(`email-admin:${job.bookingPnr}:Ricevuta:`),
+);
+assert.equal(adminReceipts(awaitingPayment.jobs).length, 2);
+for (const job of adminReceipts(awaitingPayment.jobs)) {
+  assert.equal(job.subject, "Reserva freetourpraga.com italiano");
+  assert.match(job.text, /^Tour: /);
+}
+if (process.env.HTTP_TEST_PRODUCTION === "1") {
+  let jobs = adminReceipts(awaitingPayment.jobs);
+  for (let attempt = 0; attempt < 20 && jobs.some((job) => job.status !== "sent"); attempt++) {
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    jobs = adminReceipts((await call("/api/platform/admin/state", undefined, "GET")).jobs);
+  }
+  assert.deepEqual(jobs.map((job) => job.status), ["sent", "sent"]);
+}
 const other = receipt.bookings[1];
 await call(
   "/api/platform/admin/booking",
@@ -199,6 +217,11 @@ await call(
 );
 const settled = await call("/api/platform/admin/state", undefined, "GET");
 for (const booked of receipt.bookings) {
+  const adminJobs = settled.jobs.filter((job) =>
+    job.bookingPnr === booked.pnr && job.key.startsWith(`email-admin:${booked.pnr}:`),
+  );
+  assert.equal(adminJobs.length, 1);
+  assert.match(adminJobs[0].key, /:Ricevuta:/);
   const confirmations = settled.jobs.filter(
     (job) => job.bookingPnr === booked.pnr && job.to === input.email && job.key.includes(":Confermata:"),
   );

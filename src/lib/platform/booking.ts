@@ -296,7 +296,7 @@ export function notification(s: PlatformState, b: Reservation, kind: string) {
   const adminTo = adminTemplate.recipients?.join(",") || bookingAdminRecipients();
   const cancelAdminTo = settings.emailTemplates.adminCancelled.recipients?.join(",") || bookingAdminRecipients();
   if (adminTo &&
-      (kind === "Confermata" || (kind === "Ricevuta" && b.paymentMethod !== "whatsapp")) &&
+      (kind === "Ricevuta" || kind === "Confermata") &&
       !s.jobs.some((job) => job.bookingPnr === b.pnr && job.key.startsWith("email-admin:") && /:(Ricevuta|Confermata):/.test(job.key))) {
     // Oggetto/corpo dal gestionale (default CF7/UWT). Non hardcodare: altrimenti «Salva testi email» non ha effetto.
     enqueue(s, {
