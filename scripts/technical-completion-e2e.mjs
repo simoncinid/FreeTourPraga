@@ -365,7 +365,11 @@ try {
     "QA indirizzo Castello solo per test locale",
   );
   assert.equal(
-    new URL(updatedCastle.mapUrl).searchParams.get("query"),
+    new URL(updatedCastle.mapUrl).searchParams.get("destination"),
+    updatedCastle.meetingAddress,
+  );
+  assert.equal(
+    new URL(updatedCastle.mapEmbedUrl).searchParams.get("q"),
     updatedCastle.meetingAddress,
   );
   await call(
