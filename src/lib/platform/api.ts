@@ -1,3 +1,5 @@
+import { meetingMap } from "../meeting-map";
+import { publicTourOrder } from "../tour-order";
 import { formatMoney } from "../format";
 import { compressedJsonType } from "../platform-json";
 import { applyVisualPatches, visualPatchSchema } from "./visual-content";
@@ -19,6 +21,7 @@ import {
   removeTourClosures,
 } from "./calendar-operations";
 import { isValidMonthDay } from "./annual-closures";
+import { getLastMinuteRules, lastMinutePeriodState, lastMinuteRuleIssue } from "./last-minute";
 import { commissionMatured } from "./commissions";
 import { calendarOperationSchema } from "./validation";
 import { after, NextResponse } from "next/server";
@@ -55,6 +58,7 @@ import {
   checkoutSchema,
   publicCheckoutSchema,
   pageSchema,
+  lastMinuteRuleSchema,
   settingsSchema,
   tourSchema,
   localDateSchema,
@@ -63,6 +67,7 @@ import { affiliatePublicLink } from "./affiliates-wp";
 import {
   slotFor,
   cancelReservation,
+  CheckoutPriceChanged,
   createOrder,
   orderConfirmation,
   managedBooking,
@@ -164,9 +169,15 @@ export async function platformApi(request: Request, path: string[]) {
         });
       }
       const s = await readState();
+      const today = pragueLocal(new Date().toISOString()).slice(0, 10);
+      // The legacy catalog fields summarize one current promotion. Quotes price every departure independently.
+      const currentPromotion = getLastMinuteRules(s)
+        .filter((rule) => lastMinutePeriodState(rule, today) === "active" && !lastMinuteRuleIssue(rule, s.tours))
+        .sort((a, b) => b.percent - a.percent)[0];
       return largeJson(request, {
         tours: s.tours
           .filter((t) => t.published)
+          .sort(publicTourOrder)
           .map((t) => ({
             ...publicTour(s, t),
             galleryImages: tourGalleryImages(t),
@@ -176,10 +187,10 @@ export async function platformApi(request: Request, path: string[]) {
           minimumTours: s.settings.minimumTours,
           cancellationHours: s.settings.cancellationHours,
           cancellationClause: s.settings.cancellationClause,
-          lastMinuteEnabled: s.settings.lastMinuteEnabled,
-          lastMinuteHours: s.settings.lastMinuteHours,
-          lastMinuteDiscountPercent: s.settings.lastMinuteDiscountPercent,
-          lastMinuteTourIds: s.settings.lastMinuteTourIds,
+          lastMinuteEnabled: Boolean(currentPromotion),
+          lastMinuteHours: currentPromotion?.hours ?? 12,
+          lastMinuteDiscountPercent: currentPromotion?.percent ?? 0,
+          lastMinuteTourIds: currentPromotion?.tourIds ?? [],
         },
         payments: { cash: true, stripe: false },
         features: { whatsapp: false },
@@ -263,7 +274,10 @@ export async function platformApi(request: Request, path: string[]) {
         releaseExpired(s);
         return s;
       });
-      return ok({ items: quote(s, body) });
+      return ok({
+        items: quote(s, body),
+        discountRules: { minimumTours: s.settings.minimumTours, multiTourPercent: s.settings.multiTourPercent },
+      });
     }
     if (route === "checkout" && method === "POST") {
       await rateLimit(request, "checkout", 15);
@@ -1212,12 +1226,7 @@ export async function platformApi(request: Request, path: string[]) {
           ) {
             const address = content.globals.castleMeetingAddress?.trim() || "";
             castle.meetingAddress = address;
-            castle.mapUrl = address
-              ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}`
-              : "";
-            castle.mapEmbedUrl = address
-              ? `https://www.google.com/maps?q=${encodeURIComponent(address)}&output=embed`
-              : "";
+            Object.assign(castle, address ? meetingMap(address) : { mapUrl: "", mapEmbedUrl: "" });
             castle.operationalReviewRequired = !address;
           }
           s.siteContent = content;
@@ -1316,7 +1325,7 @@ export async function platformApi(request: Request, path: string[]) {
               (old.meetingAddress !== input.meetingAddress ||
                 old.mapUrl !== input.mapUrl)
             )
-              input.mapEmbedUrl = `https://www.google.com/maps?q=${encodeURIComponent(input.meetingAddress)}&output=embed`;
+              input.mapEmbedUrl = meetingMap(input.meetingAddress, input.mapUrl).mapEmbedUrl;
             if (
               old &&
               input.basePriceCents !== old.basePriceCents &&
@@ -1453,10 +1462,51 @@ export async function platformApi(request: Request, path: string[]) {
           }),
         );
       }
+      if (route === "admin/last-minute" && ["PUT", "PATCH", "DELETE"].includes(method)) {
+        const payload = await jsonBody(request);
+        const input = method === "DELETE" ? null : lastMinuteRuleSchema.parse(payload);
+        const id = input?.id ?? lastMinuteRuleSchema.pick({ id: true }).parse(payload).id;
+        await transaction((s) => {
+          const rules = getLastMinuteRules(s);
+          const previous = rules.find((rule) => rule.id === id);
+          if (!input) {
+            if (!previous) return;
+            s.lastMinuteRules = rules.filter((rule) => rule.id !== id);
+            audit(s, user.email, "last-minute.delete", previous.name);
+            return;
+          }
+          if (method === "PUT" && previous) {
+            if (!jsonEqual(previous, input))
+              throw new HttpError(409, "Esiste già una regola con questo identificativo.");
+            return;
+          }
+          if (method === "PATCH" && !previous) throw new HttpError(404, "Regola last-minute non trovata");
+          const issue = lastMinuteRuleIssue(input, s.tours, true);
+          if (issue) throw new HttpError(400, issue);
+          if (method === "PATCH") {
+            s.lastMinuteRules = rules.map((rule) => rule.id === id ? input : rule);
+            audit(s, user.email, "last-minute.update", input.name);
+          } else {
+            if (id === "legacy") throw new HttpError(400, "Identificativo della regola non valido");
+            s.lastMinuteRules = [input, ...rules];
+            audit(s, user.email, "last-minute.create", input.name);
+          }
+        }, { generateSlots: false });
+        return ok({ ok: true });
+      }
       if (section === "settings" && method === "PUT") {
         const input = settingsSchema.parse(await jsonBody(request));
         await transaction((s) => {
-          s.settings = normalizeSettings({ ...input, emailTemplatesVersion: 1 });
+          const settings = normalizeSettings({ ...input, emailTemplatesVersion: 1 });
+          if (!s.lastMinuteRules) {
+            const [rule] = getLastMinuteRules({ settings });
+            const [previous] = getLastMinuteRules(s);
+            if (rule && !jsonEqual(rule, previous)) {
+              const issue = lastMinuteRuleIssue(rule, s.tours, true);
+              if (issue) throw new HttpError(400, issue);
+            }
+          }
+          s.settings = settings;
           audit(s, user.email, "settings.save", "commercial");
         });
         return ok({ ok: true });
@@ -1503,6 +1553,11 @@ export async function platformApi(request: Request, path: string[]) {
       if (section === "affiliate" && method === "PUT") {
         const a = affiliateSchema.parse(await jsonBody(request));
         await transaction((s) => {
+          s.affiliateTypes = [...new Set([
+            ...(s.affiliateTypes ?? []),
+            ...s.affiliates.map(({ type }) => type),
+            a.type,
+          ])];
           s.affiliates = s.affiliates.filter((x) => x.code !== a.code);
           s.affiliates.push(a);
           audit(s, user.email, "affiliate.save", a.code);
@@ -1537,6 +1592,11 @@ export async function platformApi(request: Request, path: string[]) {
             .join("; "),
         },
         { status: 400 },
+      );
+    if (e instanceof CheckoutPriceChanged)
+      return NextResponse.json(
+        { error: e.message, code: "price_changed", items: e.items, discountRules: e.discountRules },
+        { status: e.status, headers: { "Cache-Control": "no-store" } },
       );
     if (e instanceof HttpError || e instanceof StaffError)
       return NextResponse.json({ error: e.message }, { status: e.status });

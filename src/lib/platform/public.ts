@@ -1,3 +1,4 @@
+import { publicTourOrder } from "../tour-order";
 import { tourGalleryImages } from "../tour-gallery";
 import { cache } from "react";
 import { readPublicEditorial, readState } from "./store";
@@ -27,6 +28,11 @@ export const publicSiteContent = cache(async () => {
 });
 const catalogState = cache(() => readState({ generateSlots: false }));
 
+export const publicMultiTourDiscount = cache(async () => {
+  const { multiTourPercent, minimumTours } = (await catalogState()).settings;
+  return { multiTourPercent, minimumTours };
+});
+
 function withAvailability(
   state: Awaited<ReturnType<typeof catalogState>>,
   tour: Awaited<ReturnType<typeof catalogState>>["tours"][number],
@@ -40,7 +46,7 @@ function withAvailability(
 export const catalog = cache(async () => {
   const state = await catalogState();
   const bookedSlots = new Set(state.bookings.map(({ slotId }) => slotId));
-  return state.tours.filter((tour) => tour.published)
+  return state.tours.filter((tour) => tour.published).sort(publicTourOrder)
     .map((tour) => withAvailability(state, tour, bookedSlots));
 });
 

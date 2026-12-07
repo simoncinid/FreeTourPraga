@@ -55,13 +55,15 @@ import {
 import type {
   Affiliate,
   CatalogTour,
+  LastMinuteRule,
   PlatformState,
   Reservation,
   Settings,
 } from "@/lib/platform/model";
 import type { StaffPublic } from "@/lib/platform/staff";
-import { isFreeTour, minimumContribution, minimumContributionNote } from "@/lib/tour-rules";
+import { bookingLeadMs, isFreeTour, minimumContribution, minimumContributionNote } from "@/lib/tour-rules";
 import { tourCodeSort, tourFilterLabel } from "@/lib/tour-code";
+import { getLastMinuteRules, lastMinutePeriodState, lastMinuteRuleIssue, lastMinuteTourIssue } from "@/lib/platform/last-minute";
 import { pragueLocal } from "@/lib/platform/time";
 import { PriceInput } from "./PriceInput";
 import { amountPaid, bookingLabels, bookingState, paymentLabels, paymentState } from "@/lib/platform/booking-states";
@@ -194,7 +196,7 @@ function Field({
   value: string | number;
   onChange: (v: string) => void;
   type?: string;
-  min?: number;
+  min?: number | string;
   max?: number;
   step?: string;
   required?: boolean;
@@ -687,8 +689,17 @@ export function AdminWorkspace() {
   const tourCreateDialog = useRef<HTMLDialogElement>(null);
   const desktopEditorBlocked = adminMobile && desktopEditorSections.has(section);
   const tourFilter = searchParams.get("tour") || "";
-  const fromDate = searchParams.get("from") || "";
-  const toDate = searchParams.get("to") || "";
+  const requestedPeriod = searchParams.get("period") || "";
+  const period = ["1", "7", "10", "30", "custom", "all"].includes(requestedPeriod)
+    ? requestedPeriod
+    : searchParams.has("from") || searchParams.has("to") ? "custom" : "10";
+  const today = pragueLocal(new Date().toISOString()).slice(0, 10);
+  const rangeEnd = new Date(`${today}T12:00:00Z`);
+  rangeEnd.setUTCDate(rangeEnd.getUTCDate() + (Number(period) || 1) - 1);
+  const fromDate = period === "custom" ? searchParams.get("from") || "" : period === "all" ? "" : today;
+  const toDate = period === "custom"
+    ? searchParams.get("to") || ""
+    : period === "all" ? "" : rangeEnd.toISOString().slice(0, 10);
   const paymentFilter = searchParams.get("payment") || "";
   const statusFilter = searchParams.get("status") || "";
   const affiliateFilter = searchParams.get("affiliate") || "";
@@ -877,13 +888,6 @@ export function AdminWorkspace() {
       </section>
     );
   const slot = (b: Reservation) => slotsByTour.get(b.tourSlug)?.get(b.slotId);
-  const selectDatePreset = (offset: number) => {
-    const today = pragueLocal(new Date().toISOString()).slice(0, 10);
-    const day = new Date(`${today}T12:00:00Z`);
-    day.setUTCDate(day.getUTCDate() + offset);
-    const selected = day.toISOString().slice(0, 10);
-    setBookingFilters({ from: selected, to: selected });
-  };
   const showBookingList = section === "prenotazioni" && !booking && detail !== "nuova";
   const filtered = showBookingList ? data.bookings.filter((b) => {
     const date = fromDate || toDate ? pragueLocal(slot(b)?.startsAt || b.createdAt).slice(0, 10) : "";
@@ -1728,14 +1732,25 @@ export function AdminWorkspace() {
                         </label>
                       </div>
                       <div className="bookings-date-range flex flex-wrap items-end gap-2 px-3 pt-2 pb-3">
-                        <Field label="Dal" type="date" value={fromDate} onChange={(from) => setBookingFilters({ from })} />
-                        <Field label="Al" type="date" value={toDate} onChange={(to) => setBookingFilters({ to })} />
-                        <div className="bookings-date-range-presets">
-                          {([[0, "Oggi"], [-1, "Ieri"], [1, "Domani"]] as const).map(([offset, label]) => (
-                            <button key={label} type="button" className="button-secondary" onClick={() => selectDatePreset(offset)}>{label}</button>
-                          ))}
-                        </div>
-                        {(fromDate || toDate) && <button type="button" className="button-secondary" onClick={() => setBookingFilters({ from: "", to: "" })}>Azzera intervallo</button>}
+                        <label className="grid gap-1 text-sm">
+                          Periodo delle partenze
+                          <select
+                            className="text-input"
+                            value={period}
+                            onChange={(event) => setBookingFilters({ period: event.target.value, from: "", to: "" })}
+                          >
+                            <option value="10">Prossimi 10 giorni</option>
+                            <option value="1">Oggi</option>
+                            <option value="7">Prossimi 7 giorni</option>
+                            <option value="30">Prossimi 30 giorni</option>
+                            <option value="custom">Intervallo di date</option>
+                            <option value="all">Tutte le date</option>
+                          </select>
+                        </label>
+                        {period === "custom" && <>
+                          <Field label="Dal" type="date" value={fromDate} onChange={(from) => setBookingFilters({ period, from })} />
+                          <Field label="Al" type="date" value={toDate} onChange={(to) => setBookingFilters({ period, to })} />
+                        </>}
                         <div className="bookings-date-range-actions">
                           <Link
                             className="button-primary"
@@ -1863,12 +1878,12 @@ export function AdminWorkspace() {
                 />
               )}
               {section === "last-minute" && (
-                <LastMinuteEditor
-                  key={`lm-${JSON.stringify(data.settings)}`}
-                  settings={data.settings}
+                <LastMinutePromotions
+                  rules={getLastMinuteRules(data)}
                   tours={data.tours}
                   busy={busy}
-                  save={(s) => mutate("settings", s, "PUT")}
+                  save={(rule, editing) => mutate("last-minute", rule, editing ? "PATCH" : "PUT")}
+                  remove={(id) => mutate("last-minute", { id }, "DELETE")}
                 />
               )}
               {section === "affiliati" && (
@@ -1876,6 +1891,7 @@ export function AdminWorkspace() {
                   busy={busy}
                   tours={data.tours}
                   affiliates={data.affiliates}
+                  affiliateTypes={data.affiliateTypes}
                   bookings={data.bookings}
                   modal={affiliateModal}
                   onModalChange={setAffiliateModal}
@@ -3439,60 +3455,229 @@ function SettingsEditor({
     </form>
   );
 }
-function LastMinuteEditor({
-  settings,
+const emptyLastMinuteRule: LastMinuteRule = {
+  id: "",
+  name: "",
+  enabled: true,
+  hours: 12,
+  percent: 0,
+  tourIds: [],
+};
+
+function lastMinuteStatus(rule: LastMinuteRule, today: string, issue: string) {
+  const phase = lastMinutePeriodState(rule, today);
+  if (phase === "ended") return { label: "Finita", style: "status-muted" };
+  if (phase === "disabled") return { label: "Disattivata", style: "status-muted" };
+  if (issue) return { label: "Non applicabile", style: "status-warning" };
+  if (phase === "scheduled") return { label: "Programmata", style: "status-warning" };
+  return { label: "In corso", style: "status-success" };
+}
+
+function LastMinutePromotions({
+  rules,
   tours,
   busy,
   save,
+  remove,
 }: {
-  settings: Settings;
+  rules: LastMinuteRule[];
   tours: CatalogTour[];
   busy: boolean;
-  save: (s: Settings) => Promise<unknown>;
+  save: (rule: LastMinuteRule, editing: boolean) => Promise<unknown>;
+  remove: (id: string) => Promise<unknown>;
 }) {
-  const [s, setS] = useState(settings);
-  const eligibleTours = useMemo(
-    () =>
-      tours
-        .filter((tour) => !tour.archivedAt && !isFreeTour(tour))
-        .slice()
-        .sort(tourCodeSort),
-    [tours],
+  const [editingId, setEditingId] = useState("");
+  const heading = useRef<HTMLDivElement>(null);
+  const editing = rules.find((rule) => rule.id === editingId);
+  const today = pragueLocal(new Date().toISOString()).slice(0, 10);
+  const tourNames = new Map(tours.map((tour) => [tour.id, tour.title]));
+  const formatRange = ({ from, to }: { from: string; to: string }) =>
+    `${from.split("-").reverse().join("/")} – ${to.split("-").reverse().join("/")}`;
+
+  return (
+    <div className="grid gap-6" ref={heading}>
+      <LastMinuteEditor
+        key={editing?.id ?? "new"}
+        initial={editing}
+        tours={tours}
+        busy={busy}
+        save={async (rule) => {
+          const result = await save(rule, Boolean(editing));
+          if (result) setEditingId("");
+          return result;
+        }}
+        cancel={() => setEditingId("")}
+      />
+      <section className="grid gap-3" aria-labelledby="last-minute-rules">
+        <h2 className="display-md" id="last-minute-rules">Regole salvate</h2>
+        {!rules.length && <p className="text-sm">Nessuna regola last-minute salvata.</p>}
+        {rules.map((rule) => {
+          const issue = lastMinuteRuleIssue(rule, tours);
+          const status = lastMinuteStatus(rule, today, issue);
+          return (
+            <article key={rule.id} className="card grid gap-3 p-4">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 className="font-semibold [overflow-wrap:anywhere]">{rule.name}</h3>
+                  <span className={`status-chip ${status.style}`}>{status.label}</span>
+                </div>
+                <div className="flex shrink-0 gap-2">
+                  <button
+                    type="button"
+                    className="button-secondary !p-2"
+                    aria-label={`Modifica ${rule.name}`}
+                    title="Modifica regola"
+                    disabled={busy}
+                    onClick={() => {
+                      setEditingId(rule.id);
+                      heading.current?.scrollIntoView({ block: "start" });
+                    }}
+                  >
+                    <Pencil size={16} aria-hidden />
+                  </button>
+                  <button
+                    type="button"
+                    className="button-secondary button-danger !p-2"
+                    aria-label={`Elimina ${rule.name}`}
+                    title="Elimina regola"
+                    disabled={busy}
+                    onClick={async () => {
+                      const result = await remove(rule.id);
+                      if (result) setEditingId((current) => current === rule.id ? "" : current);
+                    }}
+                  >
+                    <Trash2 size={16} aria-hidden />
+                  </button>
+                </div>
+              </div>
+              <p className="text-sm">
+                Sconto del {rule.percent}% · {rule.tourIds.length
+                  ? rule.tourIds.map((id) => tourNames.get(id) ?? id).join(", ")
+                  : "Tutti i tour"}
+              </p>
+              {status.label === "Non applicabile" && <p className="text-sm">{issue}</p>}
+              {rule.dates ? (
+                <div className="grid gap-1 text-sm">
+                  <p>Prenotazioni · {formatRange(rule.dates.bookings)}</p>
+                  <p>Partenze · {formatRange(rule.dates.departures)}</p>
+                </div>
+              ) : (
+                <p className="text-sm">Entro {rule.hours} ore dalla partenza</p>
+              )}
+            </article>
+          );
+        })}
+      </section>
+    </div>
   );
-  const eligibleIds = useMemo(
-    () => eligibleTours.map((tour) => tour.id),
-    [eligibleTours],
-  );
-  const allSelected = s.lastMinuteTourIds.length === 0;
-  const selectedCount = allSelected
-    ? eligibleIds.length
-    : s.lastMinuteTourIds.filter((id) => eligibleIds.includes(id)).length;
+}
+
+function LastMinuteEditor({
+  initial,
+  tours,
+  busy,
+  save,
+  cancel,
+}: {
+  initial?: LastMinuteRule;
+  tours: CatalogTour[];
+  busy: boolean;
+  save: (rule: LastMinuteRule) => Promise<unknown>;
+  cancel: () => void;
+}) {
+  const [draft, setDraft] = useState(initial ?? emptyLastMinuteRule);
+  const [allSelected, setAllSelected] = useState(!initial?.tourIds.length);
+  const [validationMessage, setValidationMessage] = useState("");
+  const listedTours = useMemo(() => tours.slice().sort(tourCodeSort), [tours]);
+  const scopeTourIds = listedTours.filter((tour) => !tour.archivedAt && !isFreeTour(tour)).map(({ id }) => id);
+  const tourOptions = listedTours
+    .filter((tour) => scopeTourIds.includes(tour.id) || draft.tourIds.includes(tour.id))
+    .map((tour) => ({
+      id: tour.id,
+      label: tourFilterLabel(tour),
+      title: tour.title,
+      issue: lastMinuteTourIssue(tour) || (
+        !draft.dates && draft.hours * 3600000 <= bookingLeadMs(tour) ? "Chiusura prenotazioni incompatibile" : ""
+      ),
+    }));
+  for (const id of draft.tourIds.filter((id) => !listedTours.some((tour) => tour.id === id)))
+    tourOptions.push({ id, label: id, title: id, issue: "Tour non trovato" });
+  const dates = draft.dates;
+  const selectedCount = draft.tourIds.length;
   return (
     <form
       className="card grid gap-6 p-6"
       onKeyDown={blockEnterSubmit}
-      onSubmit={(e) => {
+      onChange={() => setValidationMessage("")}
+      onSubmit={async (e) => {
         e.preventDefault();
-        if (!allSelected && selectedCount === 0) return;
-        save(s);
+        if (busy || (!allSelected && selectedCount === 0)) return;
+        const id = draft.id || crypto.randomUUID();
+        const rule = { ...draft, id, tourIds: allSelected ? [] : draft.tourIds };
+        const issue = lastMinuteRuleIssue(rule, tours, true);
+        if (issue) {
+          setValidationMessage(issue);
+          return;
+        }
+        setDraft((current) => ({ ...current, id }));
+        const result = await save(rule);
+        if (result && !initial) {
+          setDraft(emptyLastMinuteRule);
+          setAllSelected(true);
+        }
       }}
     >
-      <h2 className="display-md">Listino last-minute</h2>
+      <h2 className="display-md">{initial ? "Modifica regola last-minute" : "Nuova regola last-minute"}</h2>
       <p className="text-sm">
-        Quando è attivo, nelle ultime ore prima della partenza (dopo la chiusura
-        standard del tour) il listino applicato in checkout riceve lo sconto
-        indicato. Distinto dalla “chiusura prenotazioni” di ogni tour.
+        Scegli una finestra in ore prima della partenza oppure due intervalli di date.
+        La promozione si applica ai tour con offerte last-minute abilitate in Prezzi.
+        Se più regole sono valide per la stessa partenza, il checkout applica la percentuale più alta.
       </p>
       <label className="flex items-center gap-3 text-sm">
         <input
           type="checkbox"
-          checked={s.lastMinuteEnabled}
+          checked={draft.enabled}
           onChange={(e) =>
-            setS((p) => ({ ...p, lastMinuteEnabled: e.target.checked }))
+            setDraft((p) => ({ ...p, enabled: e.target.checked }))
           }
         />
         Attiva tariffa last-minute
       </label>
+      <div className="form-grid">
+        <Field label="Nome della promozione" value={draft.name}
+          onChange={(name) => setDraft((p) => ({ ...p, name }))} />
+        <div className="grid gap-1 text-sm">
+          <label htmlFor="last-minute-mode">Modalità</label>
+          <select id="last-minute-mode" className="text-input" value={dates ? "dates" : "hours"}
+            onChange={(e) => {
+              const useDates = e.target.value === "dates";
+              setDraft((p) => ({
+                ...p,
+                dates: useDates ? { bookings: { from: "", to: "" }, departures: { from: "", to: "" } } : undefined,
+              }));
+            }}>
+            <option value="hours">Ore prima della partenza</option>
+            <option value="dates">Intervalli di date</option>
+          </select>
+        </div>
+      </div>
+      {dates && ([
+        ["bookings", "Quando si può prenotare con lo sconto"],
+        ["departures", "Partenze a cui si applica lo sconto"],
+      ] as const).map(([key, label]) => (
+        <fieldset key={key} className="form-grid">
+          <legend>{label}</legend>
+          {(["from", "to"] as const).map((bound) => (
+            <Field key={bound} type="date" label={bound === "from" ? "Dal" : "Al"} required
+              value={dates[key][bound]}
+              min={bound === "to" ? dates[key].from : undefined}
+              onChange={(value) => setDraft((p) => ({
+                ...p,
+                dates: { ...dates, [key]: { ...dates[key], [bound]: value } },
+              }))} />
+          ))}
+        </fieldset>
+      ))}
       <fieldset className="calendar-program-tours">
         <legend>
           Tour coinvolti ·{" "}
@@ -3507,42 +3692,35 @@ function LastMinuteEditor({
             <input
               type="checkbox"
               checked={allSelected}
-              onChange={(e) =>
-                setS((p) => ({
-                  ...p,
-                  lastMinuteTourIds: e.target.checked ? [] : eligibleIds,
-                }))
-              }
+              onChange={(e) => {
+                setAllSelected(e.target.checked);
+                setDraft((p) => ({ ...p, tourIds: [] }));
+              }}
             />
             <span>Tutti i tour</span>
           </label>
-          {eligibleTours.map((tour) => {
-            const checked =
-              allSelected || s.lastMinuteTourIds.includes(tour.id);
+          {tourOptions.map((tour) => {
+            const checked = allSelected || draft.tourIds.includes(tour.id);
             return (
               <label key={tour.id}>
                 <input
                   type="checkbox"
                   checked={checked}
-                  onChange={(e) =>
-                    setS((p) => {
-                      const current = p.lastMinuteTourIds.length
-                        ? p.lastMinuteTourIds.filter((id) =>
-                            eligibleIds.includes(id),
-                          )
-                        : eligibleIds;
-                      const next = e.target.checked
-                        ? [...new Set([...current, tour.id])]
-                        : current.filter((id) => id !== tour.id);
+                  onChange={(e) => {
+                    const isChecked = e.target.checked;
+                    setAllSelected(false);
+                    setDraft((p) => {
+                      const current = allSelected ? scopeTourIds : p.tourIds;
                       return {
                         ...p,
-                        lastMinuteTourIds:
-                          next.length === eligibleIds.length ? [] : next,
+                        tourIds: isChecked ? [...current, tour.id] : current.filter((id) => id !== tour.id),
                       };
-                    })
-                  }
+                    });
+                  }}
                 />
-                <span title={tour.title}>{tourFilterLabel(tour)}</span>
+                <span title={tour.title}>
+                  {tour.label}{tour.issue && ` · ${tour.issue}`}
+                </span>
               </label>
             );
           })}
@@ -3554,32 +3732,38 @@ function LastMinuteEditor({
         )}
       </fieldset>
       <div className="form-grid">
-        <Field
+        {!dates && <Field
           label="Finestra last-minute (ore prima della partenza)"
           type="number"
           min={1}
           max={168}
-          value={s.lastMinuteHours}
-          onChange={(v) => setS((p) => ({ ...p, lastMinuteHours: Number(v) }))}
-        />
+          value={draft.hours}
+          onChange={(v) => setDraft((p) => ({ ...p, hours: Number(v) }))}
+        />}
         <Field
           label="Sconto last-minute (%)"
           type="number"
           min={0}
           max={100}
-          value={s.lastMinuteDiscountPercent}
-          onChange={(v) =>
-            setS((p) => ({ ...p, lastMinuteDiscountPercent: Number(v) }))
-          }
+          value={draft.percent}
+          onChange={(v) => setDraft((p) => ({ ...p, percent: Number(v) }))}
         />
       </div>
-      <button
-        type="submit"
-        className="button-primary"
-        disabled={busy || (!allSelected && selectedCount === 0)}
-      >
-        Salva last-minute
-      </button>
+      {validationMessage && <p role="alert" className="text-sm text-red-700">{validationMessage}</p>}
+      <div className="flex flex-wrap gap-2">
+        <button
+          type="submit"
+          className="button-primary"
+          disabled={busy || (!allSelected && selectedCount === 0)}
+        >
+          Salva regola
+        </button>
+        {initial && (
+          <button type="button" className="button-secondary" disabled={busy} onClick={cancel}>
+            Annulla
+          </button>
+        )}
+      </div>
     </form>
   );
 }

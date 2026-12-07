@@ -1,3 +1,4 @@
+import { meetingMap } from "../meeting-map";
 import { createEvent } from "ics";
 import type { PlatformState, Reservation } from "./model";
 import { siteContent } from "./content";
@@ -19,7 +20,7 @@ export function reservationIcs(state: PlatformState, booking: Reservation) {
     title: tour.title,
     description: `Prenotazione ${booking.pnr}. ${booking.totalGuests} partecipanti. Orario locale: Europe/Prague.`,
     location: tour.meetingAddress,
-    url: tour.mapUrl,
+    url: meetingMap(tour.meetingAddress, tour.mapUrl).mapUrl,
     organizer: { name: contact.brandName, email: contact.email },
     status:
       booking.status === "cancelled"

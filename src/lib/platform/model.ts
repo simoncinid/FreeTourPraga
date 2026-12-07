@@ -171,6 +171,18 @@ export type ContentPage = {
   seoDescription: string;
   published: boolean;
 };
+export type LastMinuteRule = {
+  id: string;
+  name: string;
+  enabled: boolean;
+  hours: number;
+  percent: number;
+  tourIds: string[];
+  dates?: {
+    departures: { from: string; to: string };
+    bookings: { from: string; to: string };
+  };
+};
 export type Settings = {
   multiTourPercent: number;
   minimumTours: number;
@@ -186,6 +198,8 @@ export type Settings = {
   emailTemplates: EmailTemplates;
   emailTemplatesVersion?: 1;
   lastMinuteEnabled: boolean;
+  lastMinuteName?: string;
+  lastMinuteDates?: LastMinuteRule["dates"];
   /** Finestra (ore prima della partenza) in cui vale il listino last-minute. */
   lastMinuteHours: number;
   lastMinuteDiscountPercent: number;
@@ -232,8 +246,10 @@ export type PlatformState = {
   orders: Order[];
   jobs: Job[];
   affiliates: Affiliate[];
+  affiliateTypes?: string[];
   pages: Record<string, ContentPage>;
   settings: Settings;
+  lastMinuteRules?: LastMinuteRule[];
   ota: OtaMessage[];
   inquiries: {
     id: string;

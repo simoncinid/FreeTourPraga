@@ -7235,12 +7235,6 @@ button.admin-modal-close:hover {
     display: flex;
     flex-direction: column;
   }
-  .admin-last-minute-page > .admin-stage > form {
-    flex: 0 0 auto;
-    min-height: 0;
-    align-content: start;
-  }
-
   .admin-shell:has(.admin-settings-page) {
     --admin-mobile-header-height: 56px;
     height: auto;

@@ -467,9 +467,6 @@
   .detail :global(#punto-incontro) :global(.border-y) {
     border-color: var(--hairline-soft);
   }
-  .detail :global(#punto-incontro) :global(.map-directions) {
-    display: none;
-  }
 }
 .detail aside {
   box-shadow: none;
@@ -1416,37 +1413,6 @@ summary.contactRow {
   font-weight: 600;
   color: var(--muted, #667b8c);
   line-height: 1.35;
-}
-.partnerCodeField {
-  position: relative;
-  display: block;
-}
-.partnerCodeField .text-input,
-.partnerCodeField :global(.text-input) {
-  width: 100%;
-  padding-right: 2.5rem;
-}
-.partnerCodeClear {
-  position: absolute;
-  top: 50%;
-  right: 0.45rem;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 1.85rem;
-  height: 1.85rem;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  border-radius: 999px;
-  background: transparent;
-  color: #667b8c;
-  cursor: pointer;
-  transform: translateY(-50%);
-}
-.partnerCodeClear:hover {
-  background: #eef2f6;
-  color: #14324b;
 }
 .reservationFormSubmit {
   display: none;

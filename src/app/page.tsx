@@ -1,3 +1,4 @@
+import { meetingMap } from "@/lib/meeting-map";
 import { SiteInlineText, SiteRichText, siteInlineEdit } from "@/components/SiteRichText";
 import { RichInline } from "@/components/RichInline";
 import { siteEdit } from "@/lib/visual-content";
@@ -15,6 +16,7 @@ import {
   MapPin,
   Phone,
   ShieldCheck,
+  Tag,
   Users,
 } from "lucide-react";
 import { TourCard } from "@/components/TourCard";
@@ -23,7 +25,7 @@ import { ExperienceRotator } from "@/components/ExperienceRotator";
 import { HomeGallery } from "@/components/HomeGallery";
 import { HomeAnswers } from "@/components/HomeAnswers";
 import { HeroTourCta } from "@/components/HeroTourCta";
-import { catalog, publicPage, publicSiteContent } from "@/lib/platform/public";
+import { catalog, publicMultiTourDiscount, publicPage, publicSiteContent } from "@/lib/platform/public";
 import type { SiteContent } from "@/lib/platform/content";
 import type { Tour } from "@/lib/types";
 
@@ -74,12 +76,25 @@ function groupsFromCatalog(
 }
 
 export default async function HomePage() {
-  const [scheduled, c] = await Promise.all([catalog(), publicSiteContent()]);
+  const [scheduled, c, discount] = await Promise.all([catalog(), publicSiteContent(), publicMultiTourDiscount()]);
   const tours = scheduled.map((tour) => ({ ...tour, slots: [] }));
   const h = c.home;
   const groups = groupsFromCatalog(tours, h.groups);
   return (
     <div className={styles.home}>
+      {discount.multiTourPercent > 0 && (
+        <Link href="/tour" className={styles.multiTourOffer}>
+          <Tag size={18} aria-hidden />
+          <span className={styles.multiTourOfferDesktop}>
+            <strong>Risparmia il {discount.multiTourPercent}% sui tour a Praga.</strong>{" "}
+            Scegli almeno {discount.minimumTours} tour a pagamento diversi per gli stessi partecipanti.
+          </span>
+          <span className={styles.multiTourOfferMobile}>
+            <strong>−{discount.multiTourPercent}%</strong> su {discount.minimumTours}+ tour a pagamento
+          </span>
+          <ArrowRight size={18} aria-hidden />
+        </Link>
+      )}
       <div className={styles.aboveFold}>
         <section
           data-cms-background="hero"
@@ -310,7 +325,7 @@ export default async function HomePage() {
             address: c.globals.address,
             binding: "globals.address",
             addressHtml: c.formattedText?.["globals-address"],
-            mapUrl: `https://www.google.com/maps?q=${encodeURIComponent(c.globals.address)}`,
+            ...meetingMap(c.globals.address),
           },
           ...(c.globals.castleMeetingAddress
             ? [
@@ -319,7 +334,7 @@ export default async function HomePage() {
                   address: c.globals.castleMeetingAddress,
                   binding: "globals.castleMeetingAddress",
                   addressHtml: c.formattedText?.["globals-castleMeetingAddress"],
-                  mapUrl: "https://maps.app.goo.gl/W3UdjsUfZNNMmhKF7",
+                  ...meetingMap(c.globals.castleMeetingAddress),
                 },
               ]
             : []),

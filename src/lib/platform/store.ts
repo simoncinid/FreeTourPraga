@@ -1,3 +1,4 @@
+import { publicTourOrder, type TourOrderFields } from "../tour-order";
 import { PrismaClient, Prisma } from "@prisma/client";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
@@ -105,21 +106,29 @@ type PublicEditorial = Pick<PlatformState, "siteContent" | "pages"> & {
   tours: Pick<PlatformState["tours"][number], "title" | "slug" | "canonicalPath">[];
 };
 
+type OrderedNavigationTour = PublicEditorial["tours"][number] & TourOrderFields;
+
+function orderedNavigationTours(tours: OrderedNavigationTour[]) {
+  return tours.toSorted(publicTourOrder)
+    .map(({ title, slug, canonicalPath }) => ({ title, slug, canonicalPath }));
+}
+
 export async function readPublicEditorial(): Promise<PublicEditorial> {
   if (!localMode()) {
     if (!hasProductionDatabase()) throw new Error("DATABASE_URL PostgreSQL richiesta");
-    const [row] = await database().$queryRaw<PublicEditorial[]>`
+    const [row] = await database().$queryRaw<(Omit<PublicEditorial, "tours"> & { tours: OrderedNavigationTour[] })[]>`
       SELECT data->'siteContent' AS "siteContent", data->'pages' AS pages,
         COALESCE((
           SELECT jsonb_agg(jsonb_build_object(
-            'title', tour->'title', 'slug', tour->'slug', 'canonicalPath', tour->'canonicalPath'
+            'title', tour->'title', 'slug', tour->'slug', 'canonicalPath', tour->'canonicalPath',
+            'category', tour->'category', 'publicPriority', tour->'publicPriority'
           ) ORDER BY position)
           FROM jsonb_array_elements(data->'tours') WITH ORDINALITY AS catalog(tour, position)
           WHERE tour->'published' = 'true'::jsonb
         ), '[]'::jsonb) AS tours
       FROM "PlatformState" WHERE id = 'main'
     `;
-    if (row) return row;
+    if (row) return { ...row, tours: orderedNavigationTours(row.tours) };
   } else if (process.env.NODE_ENV === "production") {
     throw new Error("Archivio locale vietato in produzione");
   }
@@ -127,8 +136,7 @@ export async function readPublicEditorial(): Promise<PublicEditorial> {
   return {
     siteContent: state.siteContent,
     pages: state.pages,
-    tours: state.tours.filter((tour) => tour.published)
-      .map(({ title, slug, canonicalPath }) => ({ title, slug, canonicalPath })),
+    tours: orderedNavigationTours(state.tours.filter((tour) => tour.published)),
   };
 }
 

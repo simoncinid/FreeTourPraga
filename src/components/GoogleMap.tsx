@@ -1,10 +1,12 @@
 "use client";
 
+import { meetingMap } from "@/lib/meeting-map";
 import { RichInline } from "./RichInline";
 import styles from "./public-ui.module.css";
 import type { Tour } from "@/lib/types";
 
 export function GoogleMap({ tour, preview = false }: { tour: Tour; preview?: boolean }) {
+  const { mapUrl, mapEmbedUrl } = meetingMap(tour.meetingAddress, tour.mapUrl, tour.mapEmbedUrl);
   const info = (key: "meetingPoint" | "meetingAddress" | "meetingInstructions") => {
     const html = tour.formattedCopy?.[key];
     return html ? <RichInline html={html} /> : tour[key] || (preview ? "Informazione facoltativa" : "");
@@ -26,7 +28,7 @@ export function GoogleMap({ tour, preview = false }: { tour: Tour; preview?: boo
       <div className="aspect-[4/3] border-y md:aspect-[16/7]">
         <iframe
           title={`Mappa di ${tour.title}`}
-          src={tour.mapEmbedUrl}
+          src={mapEmbedUrl}
           className="h-full w-full"
           loading="lazy"
           referrerPolicy="no-referrer"
@@ -36,7 +38,7 @@ export function GoogleMap({ tour, preview = false }: { tour: Tour; preview?: boo
       <div className={`map-directions p-5 ${styles.meetingPanel}`}>
         <a
           className={`button-primary ${styles.mapDirectionsBtn}`}
-          href={tour.mapUrl}
+          href={mapUrl}
           target="_blank"
           rel="noreferrer"
         >

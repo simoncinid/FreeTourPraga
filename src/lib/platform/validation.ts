@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { sanitizeRichText } from "../rich-text";
+import { lastMinuteDateIssue } from "./last-minute";
 import { sanitizeClosureTimes } from "./calendar-times";
 const canonicalPathSchema = z
   .string()
@@ -130,7 +131,18 @@ export const checkoutSchema = z.object({
   termsAccepted: z.literal(true),
   whatsappConsent: z.boolean().default(false),
 });
-export const publicCheckoutSchema = checkoutSchema.omit({ paymentMethod: true, notesHtml: true });
+export const publicCheckoutSchema = checkoutSchema
+  .omit({ paymentMethod: true, notesHtml: true })
+  .extend({
+    quotedPrices: z.array(z.object({
+      totalCents: z.number().int().nonnegative(),
+      currency: z.enum(["EUR", "CZK"]),
+    })).min(1).max(10).optional(),
+  })
+  .refine(({ quotedPrices, items }) => !quotedPrices || quotedPrices.length === items.length, {
+    path: ["quotedPrices"],
+    message: "Il riepilogo prezzi non corrisponde ai tour selezionati",
+  });
 const emailRoutingFields = {
   from: z.string().email().optional(),
   recipients: z.array(z.string().email()).max(50).optional(),
@@ -150,6 +162,28 @@ export const affiliateSchema = z.object({
   active: z.boolean(),
   wpId: z.number().int().positive().optional(),
 });
+const promotionDates = z.object({
+  from: z.iso.date(),
+  to: z.iso.date(),
+}).refine(({ from, to }) => from <= to, "La data finale deve essere uguale o successiva a quella iniziale");
+
+const lastMinuteDates = z.object({ departures: promotionDates, bookings: promotionDates })
+  .superRefine((dates, ctx) => {
+    const message = lastMinuteDateIssue(dates);
+    if (message) ctx.addIssue({ code: "custom", message });
+  });
+
+export const lastMinuteRuleSchema = z.object({
+  id: z.union([z.uuid(), z.literal("legacy")]),
+  name: z.string().trim().max(120).transform((name) => name || "Tariffa last-minute"),
+  enabled: z.boolean(),
+  hours: z.number().min(1).max(168),
+  percent: z.number().min(0).max(100),
+  tourIds: z.array(z.string().min(1).max(200)).max(200)
+    .transform((ids) => [...new Set(ids)]),
+  dates: lastMinuteDates.optional(),
+});
+
 export const settingsSchema = z.object({
   multiTourPercent: z.number().min(0).max(100),
   minimumTours: z.number().int().min(2).max(10),
@@ -178,6 +212,8 @@ export const settingsSchema = z.object({
     }),
   }),
   lastMinuteEnabled: z.boolean(),
+  lastMinuteName: z.string().trim().max(120).optional(),
+  lastMinuteDates: lastMinuteDates.optional(),
   lastMinuteHours: z.number().min(1).max(168),
   lastMinuteDiscountPercent: z.number().min(0).max(100),
   lastMinuteTourIds: z.array(z.string().min(1).max(200)).max(200).default([]),
@@ -369,6 +405,7 @@ export const tourSchema = z.object({
   bookingCode: z.string().trim().toUpperCase().regex(/^[A-Z]{2}$/, "Usa due lettere per la sigla prenotazioni").optional(),
   title: text(),
   category: text(),
+  publicPriority: z.number().int().min(1).max(9999).optional(),
   shortDescription: z.string().trim().max(1000),
   description: z.string().trim().max(20000),
   descriptionHtml: z

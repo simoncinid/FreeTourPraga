@@ -8,6 +8,12 @@ import { formatMoney } from "@/lib/format";
 import { blockEnterSubmit } from "@/lib/form-guards";
 
 const PAGE_SIZE = 6;
+const affiliateTypeLabels = new Map([
+  ["hotel", "Hotel"],
+  ["guide", "Guide"],
+  ["promoter", "Promoter"],
+  ["agency", "Agenzie"],
+]);
 
 const emptyAffiliate = (): Affiliate => ({
   code: "",
@@ -22,6 +28,7 @@ export function AffiliatesSection({
   tours,
   busy,
   affiliates,
+  affiliateTypes = [],
   bookings,
   save,
   pay,
@@ -32,6 +39,7 @@ export function AffiliatesSection({
   busy: boolean;
   tours: CatalogTour[];
   affiliates: Affiliate[];
+  affiliateTypes?: string[];
   bookings: Reservation[];
   save: (a: Affiliate) => Promise<unknown>;
   pay: (code: string) => Promise<unknown>;
@@ -155,7 +163,7 @@ export function AffiliatesSection({
                     />
                   </div>
                   <p className="table-cell-line affiliate-card-meta">
-                    {a.type} · {a.code}
+                    {affiliateTypeLabels.get(a.type) ?? a.type} · {a.code}
                     {a.wpId != null ? ` · WP #${a.wpId}` : ""} ·{" "}
                     {a.commissionPercent}%
                   </p>
@@ -176,13 +184,13 @@ export function AffiliatesSection({
               </div>
               <div className="affiliate-card-body">
                 <p className="table-cell-line affiliate-card-meta affiliate-card-meta-mobile">
-                  {a.type} · {a.code}
+                  {affiliateTypeLabels.get(a.type) ?? a.type} · {a.code}
                   {a.wpId != null ? ` · WP #${a.wpId}` : ""} ·{" "}
                   {a.commissionPercent}%
                 </p>
                 <Link
                   className="affiliate-bookings-link"
-                  href={`/admin/prenotazioni?affiliate=${encodeURIComponent(a.code)}`}
+                  href={`/admin/prenotazioni?period=all&affiliate=${encodeURIComponent(a.code)}`}
                 >
                   {rows.length} prenotazion{rows.length === 1 ? "e" : "i"}
                 </Link>
@@ -328,6 +336,7 @@ export function AffiliatesSection({
             key={modal === "new" ? "new" : draft.code}
             busy={busy}
             initial={modal === "new" ? null : draft}
+            types={[...new Set([...affiliateTypeLabels.keys(), ...affiliateTypes, ...affiliates.map((item) => item.type)])]}
             onCancel={() => onModalChange(null)}
             save={async (a) => {
               const result = await save(a);
@@ -345,15 +354,18 @@ function AffiliateEditor({
   busy,
   save,
   initial,
+  types,
   onCancel,
 }: {
   busy: boolean;
   save: (a: Affiliate) => Promise<unknown>;
   initial?: Affiliate | null;
+  types: string[];
   onCancel?: () => void;
 }) {
   const editing = Boolean(initial?.code);
   const [a, setA] = useState<Affiliate>(initial ?? emptyAffiliate());
+  const [customType, setCustomType] = useState(false);
   return (
     <form
       className="affiliate-modal-form"
@@ -362,6 +374,7 @@ function AffiliateEditor({
         e.preventDefault();
         void save({
           ...a,
+          type: types.find((type) => type.toLowerCase() === a.type.trim().toLowerCase()) ?? a.type.trim(),
           code:
             a.code ||
             `PARTNER-${crypto.randomUUID().slice(0, 8).toUpperCase()}`,
@@ -441,20 +454,34 @@ function AffiliateEditor({
         </label>
         <label>
           Tipologia
-          <input
+          <select
             className="text-input"
-            list="affiliate-types"
-            value={a.type}
-            maxLength={80}
-            required
-            onChange={(e) => setA({ ...a, type: e.target.value })}
-          />
-          <datalist id="affiliate-types">
-            {["hotel", "guide", "promoter", "agency"].map((v) => (
-              <option key={v} value={v} />
+            value={customType ? "" : a.type}
+            onChange={(e) => {
+              setCustomType(!e.target.value);
+              setA({ ...a, type: e.target.value });
+            }}
+          >
+            {types.map((type) => (
+              <option key={type} value={type}>
+                {affiliateTypeLabels.get(type) ?? type}
+              </option>
             ))}
-          </datalist>
+            <option value="">Aggiungi categoria…</option>
+          </select>
         </label>
+        {customType && (
+          <label>
+            Nome della categoria
+            <input
+              className="text-input"
+              value={a.type}
+              maxLength={80}
+              required
+              onChange={(e) => setA({ ...a, type: e.target.value })}
+            />
+          </label>
+        )}
       </div>
       <p className="affiliate-modal-hint">
         Link WP: <code>/?affiliates=ID</code>. Commissione 0 = solo

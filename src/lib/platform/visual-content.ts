@@ -1,3 +1,4 @@
+import { meetingMap } from "../meeting-map";
 import { z } from "zod";
 import { partnerSchema } from "./partners";
 import { jsonEqual } from "../json-equal";
@@ -122,12 +123,7 @@ export function applyVisualPatches(
     const address = parsed.globals.castleMeetingAddress?.trim() || "";
     if (castle) {
       castle.meetingAddress = address;
-      castle.mapUrl = address
-        ? "https://maps.app.goo.gl/W3UdjsUfZNNMmhKF7"
-        : "";
-      castle.mapEmbedUrl = address
-        ? `https://www.google.com/maps?q=${encodeURIComponent(address)}&output=embed`
-        : "";
+      Object.assign(castle, address ? meetingMap(address) : { mapUrl: "", mapEmbedUrl: "" });
       castle.operationalReviewRequired = !address;
     }
   }

@@ -511,19 +511,7 @@ export function QuickBooking({
       ref={dialog}
       className={`quick-booking${sheet ? " quick-booking-sheet" : ""}`}
       aria-labelledby={titleId}
-      onCancel={onClose}
-      onClick={(event) => {
-        if (event.target === event.currentTarget) {
-          const rect = event.currentTarget.getBoundingClientRect();
-          if (
-            event.clientX < rect.left ||
-            event.clientX > rect.right ||
-            event.clientY < rect.top ||
-            event.clientY > rect.bottom
-          )
-            onClose();
-        }
-      }}
+      onCancel={(event) => event.preventDefault()}
     >
       {content}
     </dialog>

@@ -5,6 +5,7 @@ import { SiteInlineText, siteInlineEdit } from "./SiteRichText";
 import { CardCarousel } from "./CardCarousel";
 import Link from "next/link";
 import Image from "next/image";
+import dynamic from "next/dynamic";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { ArrowRight, ChevronDown } from "lucide-react";
 import { TourCard } from "@/components/TourCard";
@@ -21,6 +22,8 @@ export type ExperienceGroup = {
   items: ExperienceItem[];
 };
 
+const QuickBooking = dynamic(() => import("./QuickBooking").then((module) => module.QuickBooking));
+
 const IDLE_RESUME_MS = 3000;
 
 export function ExperienceRotator({
@@ -32,6 +35,7 @@ export function ExperienceRotator({
   formattedText?: SiteContent["formattedText"];
   intervalSeconds?: number;
 }) {
+  const [bookingTour, setBookingTour] = useState<Tour | null>(null);
   const [index, setIndex] = useState(0);
   const [paused, setPaused] = useState(false);
   const [hovered, setHovered] = useState(false);
@@ -105,6 +109,7 @@ export function ExperienceRotator({
   useEffect(() => {
     if (
       new URLSearchParams(window.location.search).has("cms-preview") ||
+      bookingTour ||
       paused ||
       hovered ||
       count < 2 ||
@@ -116,7 +121,7 @@ export function ExperienceRotator({
       setIndex((current) => (current + 1) % count);
     }, rotateMs);
     return () => window.clearInterval(timer);
-  }, [count, paused, hovered, rotateMs]);
+  }, [bookingTour, count, paused, hovered, rotateMs]);
 
   if (!count) return null;
   const group = groups[index] ?? groups[0];
@@ -259,7 +264,7 @@ export function ExperienceRotator({
         >
           {group.items.map((item) =>
             "tour" in item ? (
-              <TourCard key={item.title} tour={item.tour} title={item.title} loadAvailability />
+              <TourCard key={item.title} tour={item.tour} title={item.title} onBook={setBookingTour} />
             ) : (
               <Link
                 key={item.title}
@@ -296,6 +301,9 @@ export function ExperienceRotator({
           )}
         </CardCarousel>
       </div>
+      {bookingTour && (
+        <QuickBooking tour={bookingTour} loadAvailability onClose={() => setBookingTour(null)} />
+      )}
     </div>
   );
 }

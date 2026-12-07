@@ -1,3 +1,4 @@
+import { customerEmailLayout, renderCustomerEmailBody } from "./customer-email";
 import { randomUUID } from "node:crypto";
 import { site } from "../site";
 import { siteContent } from "./content";
@@ -67,21 +68,12 @@ function enqueueExpiredEmail(state: PlatformState, booking: Reservation) {
     cantidad: String(booking.adults),
     ninos: String(booking.children),
     totalPagar: `${Math.round(booking.totalCents / 100)} ${booking.currency ?? "EUR"}`,
-    affiliate: booking.affiliateCode || "—",
-    afiliado: booking.affiliateCode || "",
+    affiliate: "",
+    afiliado: "",
     adulti: String(booking.adults),
     minori: String(booking.children),
     note: booking.notes || "",
   };
-  const escape = (value: string) =>
-    value
-      .replaceAll("&", "&amp;")
-      .replaceAll("<", "&lt;")
-      .replaceAll(">", "&gt;")
-      .replaceAll('"', "&quot;");
-  const htmlVars = Object.fromEntries(
-    Object.entries(vars).map(([key, value]) => [key, escape(value)]),
-  );
   const template = customerTemplateForKind(settings.emailTemplates, "Scaduta");
   const key = `email:${booking.pnr}:Scaduta:${randomUUID()}`;
   if (state.jobs.some((job) => job.key === key)) return;
@@ -95,7 +87,8 @@ function enqueueExpiredEmail(state: PlatformState, booking: Reservation) {
     bcc: template.recipients?.filter((address) => address.toLowerCase() !== booking.email.toLowerCase()).join(","),
     subject: renderEmailTemplate(template.subject, vars),
     text: renderEmailTemplate(template.text, vars),
-    html: renderEmailTemplate(template.html, htmlVars),
+    html: customerEmailLayout(renderCustomerEmailBody(template.html, vars), vars, contact.email),
+    replyTo: contact.email,
     status: "queued",
     attempts: 0,
     runAt: new Date().toISOString(),

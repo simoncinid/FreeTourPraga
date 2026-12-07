@@ -128,13 +128,118 @@ const ageTour = (
 assert.equal(ageTour.adultMinAge, 16);
 assert.equal(ageTour.childMinAge, 6);
 assert.equal((await fetch(base + "/tour/" + ageTour.slug)).status, 200);
+{
+  const path = "/api/platform/admin/last-minute";
+  const dateInPrague = (value) => new Date(value).toLocaleDateString("sv-SE", { timeZone: "Europe/Prague" });
+  const today = dateInPrague(Date.now());
+  const departure = dateInPrague(ageTour.slots.find(({ id }) => id === input.items[0].slotId).startsAt);
+  const rule = {
+    id: crypto.randomUUID(),
+    name: "Black Friday",
+    enabled: true,
+    hours: 12,
+    percent: 30,
+    tourIds: [ageTour.id],
+    dates: { bookings: { from: today, to: today }, departures: { from: departure, to: departure } },
+  };
+  const lastMinuteQuote = async () => (await call("/api/platform/quote", {
+    items: input.items.slice(0, 1),
+  })).items[0];
+  const savedRules = async () => (await call("/api/platform/admin/state", undefined, "GET")).lastMinuteRules;
+  const rejectedRule = async (overrides, message, status = 400) => {
+    const response = await fetch(base + path, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json", Origin: base, Cookie: cookie },
+      body: JSON.stringify({ ...rule, id: crypto.randomUUID(), ...overrides }),
+    });
+    assert.equal(response.status, status);
+    assert.match((await response.json()).error, message);
+  };
+  await rejectedRule({ percent: 0 }, /sconto maggiore di zero/);
+  await rejectedRule({ tourIds: ["inesistente"] }, /non esistono più/);
+  await rejectedRule({ dates: undefined, hours: 2 }, /deve superare il termine di prenotazione/);
+  await rejectedRule({
+    dates: { ...rule.dates, bookings: { from: "2020-06-02", to: "2020-06-01" } },
+  }, /data finale/);
+  await rejectedRule({
+    dates: { bookings: { from: departure, to: departure }, departures: { from: today, to: today } },
+  }, /entro l’ultimo giorno delle partenze/);
+  await call("/api/platform/admin/settings", {
+    ...state.settings,
+    lastMinuteEnabled: true,
+    lastMinuteName: "Offerta precedente",
+    lastMinuteHours: 168,
+    lastMinuteDiscountPercent: 20,
+  }, "PUT");
+  assert.match((await lastMinuteQuote()).bookingNote, /^Offerta precedente/);
+  await call(path, rule, "PUT");
+  await call(path, rule, "PUT");
+  await rejectedRule({ id: rule.id, percent: 35 }, /Esiste già una regola/, 409);
+  assert.deepEqual((await savedRules()).map(({ id }) => id), [rule.id, "legacy"]);
+  assert.match((await lastMinuteQuote()).bookingNote, /^Black Friday/);
+  const tie = { ...rule, id: crypto.randomUUID(), name: "Black Friday bis" };
+  await call(path, tie, "PUT");
+  assert.match((await lastMinuteQuote()).bookingNote, /^Black Friday bis/);
+  await call(path, { id: tie.id }, "DELETE");
+  const expired = {
+    ...rule, id: crypto.randomUUID(), name: "Promozione scaduta", percent: 99,
+    dates: { ...rule.dates, bookings: { from: "2020-11-01", to: "2020-11-30" } },
+  };
+  await call(path, expired, "PUT");
+  assert.match((await lastMinuteQuote()).bookingNote, /^Black Friday/);
+  await call(path, { id: expired.id }, "DELETE");
+  const otherTour = { ...rule, id: crypto.randomUUID(), percent: 99, tourIds: [tours[1].id] };
+  await call(path, otherTour, "PUT");
+  assert.match((await lastMinuteQuote()).bookingNote, /^Black Friday/);
+  await call(path, { id: otherTour.id }, "DELETE");
+  await call(path, { ...rule, percent: 10 }, "PATCH");
+  assert.equal((await savedRules()).find(({ id }) => id === rule.id).percent, 10);
+  assert.match((await lastMinuteQuote()).bookingNote, /^Offerta precedente/);
+  await call(path, { id: "legacy" }, "DELETE");
+  const tourSettings = (await call("/api/platform/admin/state", undefined, "GET")).tours
+    .find(({ id }) => id === ageTour.id);
+  await call("/api/platform/admin/tour", { ...tourSettings, onlineDiscounts: false }, "PUT");
+  assert.equal((await lastMinuteQuote()).lastMinuteApplied, false);
+  await rejectedRule({}, /offerte last-minute abilitate/);
+  await call("/api/platform/admin/tour", tourSettings, "PUT");
+  const discounted = await lastMinuteQuote();
+  assert.match(discounted.bookingNote, /^Black Friday/);
+  await call(path, { id: rule.id }, "DELETE");
+  assert.deepEqual(await savedRules(), []);
+  const regular = await lastMinuteQuote();
+  assert.equal(regular.lastMinuteApplied, false);
+  const catalogWithoutPromotions = await call("/api/platform/catalog", undefined, "GET");
+  assert.equal(catalogWithoutPromotions.settings.lastMinuteEnabled, false);
+  const changed = await fetch(base + "/api/platform/checkout", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json", Origin: base, "Idempotency-Key": crypto.randomUUID(),
+    },
+    body: JSON.stringify({
+      ...input,
+      items: input.items.slice(0, 1),
+      quotedPrices: [{ totalCents: discounted.totalCents, currency: discounted.currency }],
+    }),
+  });
+  assert.equal(changed.status, 409);
+  const revised = await changed.json();
+  assert.equal(revised.code, "price_changed");
+  assert.equal(revised.items[0].totalCents, regular.totalCents);
+  assert.equal((await call("/api/platform/admin/state", undefined, "GET")).bookings.length, 0);
+  await call("/api/platform/admin/settings", state.settings, "PUT");
+}
+
 const adminCookie = cookie;
 cookie = "";
 const key = crypto.randomUUID();
-const result = await call("/api/platform/checkout", input, "POST", {
+const reviewedInput = {
+  ...input,
+  quotedPrices: quote.items.map(({ totalCents, currency }) => ({ totalCents, currency })),
+};
+const result = await call("/api/platform/checkout", reviewedInput, "POST", {
   "Idempotency-Key": key,
 });
-const duplicate = await call("/api/platform/checkout", input, "POST", {
+const duplicate = await call("/api/platform/checkout", reviewedInput, "POST", {
   "Idempotency-Key": key,
 });
 assert.equal(result.confirmationUrl, "/prenotazione/confermata");
@@ -155,11 +260,22 @@ assert.ok(
 );
 assert.match(
   new URL(receipt.payment.card).searchParams.get("text"),
-  /QA Cliente.+link di pagamento/,
+  /^Ciao sono \*QA Cliente\*,\n\nHo prenotato:\n\n[\s\S]+Richiedo un link di pagamento/,
 );
-assert.match(
-  new URL(receipt.payment.office).searchParams.get("text"),
-  /appuntamento presso il vostro ufficio/,
+const officeMessage = new URL(receipt.payment.office).searchParams.get("text");
+const visits = receipt.bookings.map((item) => {
+  const local = new Date(item.startsAt);
+  const date = local.toLocaleDateString("it-IT", {
+    timeZone: "Europe/Prague", day: "2-digit", month: "2-digit", year: "numeric",
+  });
+  const hour = local.toLocaleTimeString("it-IT", {
+    timeZone: "Europe/Prague", hour: "2-digit", minute: "2-digit",
+  });
+  return `*${item.tourTitle}*\n- ${date} alle ore ${hour}\n- 1 Adulto\n- ${item.pnr}`;
+});
+assert.equal(
+  officeMessage,
+  `Ciao sono *QA Cliente*,\n\nHo prenotato:\n\n${visits.join("\n\n")}\n\nRichiedo un appuntamento presso il vostro ufficio per saldare il pagamento di 61,20 EUR`,
 );
 const b = receipt.bookings[0];
 cookie = adminCookie;
@@ -168,13 +284,18 @@ const awaitingPayment = await call(
   undefined,
   "GET",
 );
-assert.equal(
-  awaitingPayment.jobs.filter((job) =>
-    receipt.order.pnrs.includes(job.bookingPnr) &&
-    job.key.startsWith(`email:${job.bookingPnr}:Ricevuta:`),
-  ).length,
-  2,
+const customerReceipts = awaitingPayment.jobs.filter((job) =>
+  receipt.order.pnrs.includes(job.bookingPnr) &&
+  job.key.startsWith(`email:${job.bookingPnr}:Ricevuta:`),
 );
+assert.equal(customerReceipts.length, 2);
+for (const job of customerReceipts) {
+  assert.match(job.html, /email-logo\.png/);
+  assert.match(job.html, /email-prague\.jpg/);
+  assert.ok(job.html.includes(job.bookingPnr));
+  assert.ok(job.html.includes(awaitingPayment.settings.emailFooter));
+  assert.doesNotMatch(job.html, /QAHOTEL/);
+}
 const adminReceipts = (jobs) => jobs.filter((job) =>
   receipt.order.pnrs.includes(job.bookingPnr) &&
   job.key.startsWith(`email-admin:${job.bookingPnr}:Ricevuta:`),
@@ -183,6 +304,7 @@ assert.equal(adminReceipts(awaitingPayment.jobs).length, 2);
 for (const job of adminReceipts(awaitingPayment.jobs)) {
   assert.equal(job.subject, "Reserva it.freetourpraga.com italiano");
   assert.match(job.text, /^Tour: /);
+  assert.doesNotMatch(job.html, /email-logo\.png/);
 }
 if (process.env.HTTP_TEST_PRODUCTION === "1") {
   let jobs = adminReceipts(awaitingPayment.jobs);

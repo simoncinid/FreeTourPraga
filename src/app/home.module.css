@@ -843,3 +843,50 @@
     animation: none;
   }
 }
+
+.multiTourOffer {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 10px 20px;
+  background: #ffe6d8;
+  color: #431a0a;
+  font-size: 0.875rem;
+  line-height: 1.4;
+  text-decoration: none;
+}
+
+.multiTourOffer svg {
+  flex: 0 0 auto;
+}
+
+.multiTourOffer:is(:hover, :focus-visible) strong {
+  text-decoration: underline;
+}
+
+.multiTourOfferMobile {
+  display: none;
+}
+
+@media (max-width: 767px) {
+  .multiTourOffer {
+    gap: 8px;
+    padding: 9px 12px;
+    font-size: 0.75rem;
+    line-height: 1.25;
+  }
+
+  .multiTourOffer svg {
+    width: 14px;
+    height: 14px;
+  }
+
+  .multiTourOfferDesktop {
+    display: none;
+  }
+
+  .multiTourOfferMobile {
+    display: inline;
+  }
+}

@@ -1,4 +1,5 @@
 "use client";
+import { tourPriority } from "@/lib/tour-order";
 import { bookingTourCode } from "@/lib/tour-code";
 // import { RichTextEditor } from "./RichTextEditor";
 // import { InlineRichField } from "./InlineRichField";
@@ -214,6 +215,18 @@ export function TourSettingsEditor({
               />
             </div> */}
             {field("slug", "Indirizzo pagina (slug)")}
+            <label>
+              Priorità nel menu e nel catalogo
+              <input
+                className="text-input"
+                type="number"
+                min={1}
+                max={9999}
+                placeholder={String(tourPriority(t))}
+                value={t.publicPriority ?? ""}
+                onChange={(event) => change("publicPriority", event.target.value ? Number(event.target.value) : undefined)}
+              />
+            </label>
             <label>
               Sigla prenotazioni (due lettere)
               <input className="text-input" maxLength={2} pattern="[A-Z]{2}" value={t.bookingCode ?? ""}

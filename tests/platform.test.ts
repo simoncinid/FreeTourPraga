@@ -20,6 +20,7 @@ import {
 } from "../src/lib/platform/booking";
 import { checkoutSchema, publicCheckoutSchema, tourSchema } from "../src/lib/platform/validation";
 import { calendarOperation } from "../src/lib/platform/calendar-operations";
+import { lastMinuteRuleIssue } from "../src/lib/platform/last-minute";
 import { bookingsReceivedOn } from "../src/lib/platform/time";
 import { generateScheduledSlots, publicTour } from "../src/lib/platform/scheduling";
 let temp: string;
@@ -186,6 +187,16 @@ test("move is atomic and handles full target without releasing original", async 
     "old-town-3",
   );
 });
+test("dated last-minute rules reject a booking cutoff that covers the entire day", async () => {
+  const { tours } = await readState();
+  const day = { from: "2026-12-15", to: "2026-12-15" };
+  const rule = {
+    id: "legacy", name: "Promo di un giorno", percent: 20, enabled: true, hours: 12,
+    tourIds: [tours[0].id], dates: { bookings: day, departures: day },
+  };
+  assert.match(lastMinuteRuleIssue(rule, [{ ...tours[0], bookingCutoffHours: 24 }]), /precede l’apertura/);
+  assert.equal(lastMinuteRuleIssue(rule, [{ ...tours[0], bookingCutoffHours: 23 }]), "");
+});
 test("last-minute discount applies inside the commercial window", async () => {
   await transaction((s) => {
     s.settings.lastMinuteEnabled = true;
@@ -202,6 +213,10 @@ test("last-minute discount applies inside the commercial window", async () => {
   const q = quote(s, input("old-town-4"));
   assert.equal(q[0].lastMinuteApplied, true);
   assert.equal(q[0].totalCents, Math.round(2900 * 0.8));
+  assert.equal(
+    quote({ ...s, settings: { ...s.settings, lastMinuteHours: 12 } }, input("old-town-4"))[0].lastMinuteApplied,
+    false,
+  );
   await transaction((s) => {
     s.settings.lastMinuteTourIds = ["other-tour"];
   });

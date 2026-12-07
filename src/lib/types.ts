@@ -167,6 +167,7 @@ export type Tour = {
   slug: string;
   title: string;
   category: string;
+  publicPriority?: number;
   shortDescription: string;
   description: string;
   descriptionHtml?: string;

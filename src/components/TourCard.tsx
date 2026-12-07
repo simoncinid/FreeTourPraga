@@ -20,8 +20,8 @@ import type { Tour } from "@/lib/types";
 
 const QuickBooking = dynamic(() => import("./QuickBooking").then((module) => module.QuickBooking));
 
-export function TourCard({ tour, title, editable = false, loadAvailability = false, onRemovePhoto }: {
-  tour: Tour; title?: string; editable?: boolean; loadAvailability?: boolean; onRemovePhoto?: () => void;
+export function TourCard({ tour, title, editable = false, loadAvailability = false, onBook, onRemovePhoto }: {
+  tour: Tour; title?: string; editable?: boolean; loadAvailability?: boolean; onBook?: (tour: Tour) => void; onRemovePhoto?: () => void;
 }) {
   const edit = (path: string, kind = "plain") => ({ "data-tour-field": path, "data-tour-kind": editable ? kind : undefined });
   const [booking, setBooking] = useState(false);
@@ -149,7 +149,7 @@ export function TourCard({ tour, title, editable = false, loadAvailability = fal
                 type="button"
                 data-tour-hide-parent
                 className={styles.tourCardCartCompact}
-                onClick={() => setBooking(true)}
+                onClick={() => onBook ? onBook(tour) : setBooking(true)}
               >
                 <Pointer size={15} strokeWidth={2.25} aria-hidden />
                 <TourEditableText tour={tour} path="cardPreview.bookLabel" text={preview?.bookLabel || "Prenota"} editable={editable} />

@@ -1,3 +1,5 @@
+import { meetingMap } from "../meeting-map";
+import { customerEmailLayout, renderCustomerEmailBody, escapeEmailHtml as escapeHtml } from "./customer-email";
 import { paymentMethodsFor } from "../tour-payments";
 import { isCommissionPackage } from "./commissions";
 import { selectedPrices } from "../participant-pricing";
@@ -17,6 +19,7 @@ import type { EmailTemplates, Job, Order, PlatformState, Reservation } from "./m
 import { contentWhatsapp, siteContent } from "./content";
 import { bookingTourCode } from "../tour-code";
 import { amountPaid, fullyPaid } from "./booking-states";
+import { bestLastMinuteRule, getLastMinuteRules } from "./last-minute";
 import { multiTourDiscounts } from "./multi-tour-discount";
 import { formatMoney } from "../format";
 import { site } from "../site";
@@ -251,13 +254,14 @@ export function notification(s: PlatformState, b: Reservation, kind: string) {
     ]),
   );
   const template = customerTemplateForKind(settings.emailTemplates, kind);
+  const customerVars = { ...vars, affiliate: "", afiliado: "" };
   let text = renderEmailTemplate(
     template.text.replaceAll("EUR {totale}", "{totale}"),
-    vars,
+    customerVars,
   );
-  let html = renderEmailTemplate(
+  let html = renderCustomerEmailBody(
     template.html.replaceAll("EUR {totale}", "{totale}"),
-    htmlVars,
+    customerVars,
   );
   if (!paymentUrl) {
     text = text
@@ -286,9 +290,10 @@ export function notification(s: PlatformState, b: Reservation, kind: string) {
     to: b.email,
     from: template.from,
     bcc: template.recipients?.filter((address) => address.toLowerCase() !== b.email.toLowerCase()).join(","),
-    subject: renderEmailTemplate(template.subject, vars),
+    subject: renderEmailTemplate(template.subject, customerVars),
+    replyTo: contact.email,
     text,
-    html,
+    html: customerEmailLayout(html, vars, contact.email),
     calendar: reservationIcs(s, b),
     runAt: new Date().toISOString(),
   });
@@ -366,13 +371,6 @@ export function renderUwtBookingEmail(template: EmailTemplates["admin"], vars: R
   };
 }
 
-function escapeHtml(value: string) {
-  return value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;");
-}
 export { releaseExpired } from "./payment-holds";
 export function quote(
   s: PlatformState,
@@ -387,13 +385,14 @@ export function quote(
     ).size > 1
   )
     throw new HttpError(400, "Prenota separatamente i tour con valute diverse");
-  if (input.affiliateCode && !resolveAffiliate(s, input.affiliateCode))
-    throw new HttpError(400, "Codice affiliato non valido");
   if (new Set(input.items.map((x) => x.slotId)).size !== input.items.length)
     throw new HttpError(
       400,
       "Unisci i partecipanti della stessa partenza in una sola voce",
     );
+  const now = Date.now();
+  const bookingDate = pragueLocal(new Date(now).toISOString()).slice(0, 10);
+  const promotionRules = getLastMinuteRules({ settings, lastMinuteRules: s.lastMinuteRules });
   const prices = input.items.map((item) => {
     const { tour, slot } = slotFor(s, item);
     const startsAt = new Date(slot.startsAt).getTime();
@@ -403,7 +402,8 @@ export function quote(
       slot.closed ||
       isTourClosed(tour, slot.startsAt) ||
       tour.operationalReviewRequired ||
-      startsAt < Date.now() + bookingLeadMs(tour)
+      startsAt <= now ||
+      startsAt < now + bookingLeadMs(tour)
     )
       throw new HttpError(409, "Partenza chiusa alle prenotazioni");
     if (!item.participants && tour.childMinAge === 0 && item.infants > 0)
@@ -454,22 +454,11 @@ export function quote(
           : best,
       0,
     );
-    const lastMinuteTourOk =
-      settings.lastMinuteTourIds.length === 0 ||
-      settings.lastMinuteTourIds.includes(tour.id);
-    const lastMinutePercent =
-      !isFreeTour(tour) &&
-      tour.onlineDiscounts !== false &&
-      lastMinuteTourOk &&
-      settings.lastMinuteEnabled &&
-      settings.lastMinuteDiscountPercent > 0 &&
-      !units.fixedGroup &&
-      startsAt - Date.now() <= settings.lastMinuteHours * 3600000
-        ? settings.lastMinuteDiscountPercent
-        : 0;
-    const percent = Math.max(seasonal, lastMinutePercent);
-    const lastMinuteApplied =
-      lastMinutePercent > 0 && lastMinutePercent >= seasonal;
+    const lastMinute = !units.fixedGroup
+      ? bestLastMinuteRule(promotionRules, tour, bookingDate, date, startsAt - now)
+      : undefined;
+    const percent = Math.max(seasonal, lastMinute?.percent ?? 0);
+    const lastMinuteApplied = !!lastMinute && lastMinute.percent >= seasonal;
     if (percent > 0 && !units.fixedGroup) {
       const factor = 1 - percent / 100;
       unitAdult = Math.round(unitAdult * factor);
@@ -513,7 +502,7 @@ export function quote(
       bookingNote: isFreeTour(tour)
         ? minimumContributionCents ? minimumContributionNote(minimumContributionCents) : freeTourNote(tour)
         : lastMinuteApplied
-          ? `Tariffa last-minute attiva (−${settings.lastMinuteDiscountPercent}% entro ${settings.lastMinuteHours} ore dalla partenza).`
+          ? `${lastMinute.name} (−${lastMinute.percent}%)`
           : "",
     };
   });
@@ -523,6 +512,15 @@ export function quote(
     discountCents: discounts[index],
     totalCents: item.subtotalCents - discounts[index],
   }));
+}
+
+export class CheckoutPriceChanged extends HttpError {
+  constructor(
+    public items: ReturnType<typeof quote>,
+    public discountRules: Pick<PlatformState["settings"], "minimumTours" | "multiTourPercent">,
+  ) {
+    super(409, "Il prezzo è cambiato. Controlla il totale aggiornato e conferma di nuovo.");
+  }
 }
 
 function nextBookingCode(state: PlatformState, tour: PlatformState["tours"][number]) {
@@ -552,6 +550,17 @@ export async function createOrder(
         400,
         "Prenota separatamente i tour con valute diverse",
       );
+    if (
+      "quotedPrices" in input &&
+      input.quotedPrices?.some((shown, index) =>
+        shown.totalCents !== prices[index]?.totalCents || shown.currency !== prices[index]?.currency,
+      )
+    ) {
+      throw new CheckoutPriceChanged(prices, {
+        minimumTours: s.settings.minimumTours,
+        multiTourPercent: s.settings.multiTourPercent,
+      });
+    }
     for (const item of prices) {
       const { tour } = slotFor(s, item);
       if (method && !paymentMethodsFor(tour).includes(method) && !(method === "cash" && source.startsWith("manual:")))
@@ -867,33 +876,37 @@ function whatsappPayment(state: PlatformState, order: Order) {
           .filter(({ quantity }) => quantity > 0)
           .map(({ quantity, label }) => `${quantity} ${label}`)
       : [
-          [booking.adults, "adulto", "adulti"],
-          [booking.children, "bambino", "bambini"],
-          [booking.infants, "infante", "infanti"],
+          [booking.adults, "Adulto", "Adulti"],
+          [booking.children, "Bambino", "Bambini"],
+          [booking.infants, "Infante", "Infanti"],
         ]
           .filter(([quantity]) => Number(quantity) > 0)
           .map(
             ([quantity, singular, plural]) =>
               `${quantity} ${quantity === 1 ? singular : plural}`,
           );
-    return `il ${tour.title} per il giorno ${fecha} alle ore ${hora} per ${people.join(", ")} (${booking.pnr})`;
+    return `*${tour.title}*\n- ${fecha} alle ore ${hora}\n- ${people.join(", ")}\n- ${booking.pnr}`;
   });
-  const amount = formatMoney(
-    bookings.reduce((sum, booking) => sum + booking.totalCents - amountPaid(booking), 0),
-    order.currency,
-  );
-  const greeting = `Ciao sono ${bookings[0].name}, ho prenotato ${visits.join("; ")}.`;
+  const balance = bookings.reduce((sum, booking) => sum + booking.totalCents - amountPaid(booking), 0);
+  const amount = formatMoney(balance, order.currency);
+  const messageBalance = new Intl.NumberFormat("it-IT", {
+    useGrouping: false,
+    minimumFractionDigits: balance % 100 ? 2 : 0,
+    maximumFractionDigits: 2,
+  }).format(balance / 100);
+  const messageAmount = `${messageBalance} ${order.currency}`;
+  const greeting = `Ciao sono *${bookings[0].name}*,\n\nHo prenotato:\n\n${visits.join("\n\n")}`;
   const content = siteContent(state.siteContent, state.pages);
   return {
     expiresAt: order.expiresAt,
     amount,
     card: contentWhatsapp(
       content,
-      `${greeting} Richiedo un link di pagamento online di ${amount} per saldare ${visits.length === 1 ? "il tour" : "i tour"}.`,
+      `${greeting}\n\nRichiedo un link di pagamento online di ${messageAmount} per saldare ${visits.length === 1 ? "il tour" : "i tour"}.`,
     ),
     office: contentWhatsapp(
       content,
-      `${greeting} Richiedo un appuntamento presso il vostro ufficio per saldare il pagamento di ${amount}.`,
+      `${greeting}\n\nRichiedo un appuntamento presso il vostro ufficio per saldare il pagamento di ${messageAmount}`,
     ),
   };
 }
@@ -934,7 +947,7 @@ export async function orderConfirmation(proof: string) {
         startsAt: slot.startsAt,
         meetingPoint: tour.meetingPoint,
         meetingAddress: tour.meetingAddress,
-        mapUrl: tour.mapUrl,
+        mapUrl: meetingMap(tour.meetingAddress, tour.mapUrl).mapUrl,
         bookingNote:
           b.bookingNote ?? (isFreeTour(tour) ? freeTourNote(tour) : ""),
         cancellationNote: cancellationNote(
@@ -994,7 +1007,7 @@ export async function managedBooking(pnr: string, proof: string) {
     paymentInstructions: b.paymentInstructions,
     meetingPoint: tour.meetingPoint,
     meetingAddress: tour.meetingAddress,
-    mapUrl: tour.mapUrl,
+    mapUrl: meetingMap(tour.meetingAddress, tour.mapUrl).mapUrl,
     canMove:
       canCustomerMove(b) &&
       free &&

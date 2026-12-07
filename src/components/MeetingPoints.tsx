@@ -10,6 +10,7 @@ export type MeetingPoint = {
   address: string;
   addressHtml?: string;
   mapUrl: string;
+  mapEmbedUrl: string;
   binding?: string;
 };
 
@@ -26,7 +27,7 @@ export function MeetingPoints({ points }: { points: MeetingPoint[] }) {
           <iframe
             className="h-full min-h-80 w-full"
             title={`Mappa ${current.label}`}
-            src={`https://www.google.com/maps?q=${encodeURIComponent(current.address)}&output=embed`}
+            src={current.mapEmbedUrl}
             loading="lazy"
             referrerPolicy="no-referrer"
             allowFullScreen
