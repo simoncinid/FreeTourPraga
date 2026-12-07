@@ -314,7 +314,9 @@ try {
   const paymentDialog = page.getByRole("dialog", { name: "Completa il pagamento" });
   await paymentDialog.waitFor();
   const cardLink = await paymentDialog.getByRole("link", { name: /pagare con carta/ }).getAttribute("href");
-  assert.match(new URL(cardLink).searchParams.get("text"), /Cliente QA V2.+Studenti fino a 26 anni/);
+  const cardMessage = new URL(cardLink).searchParams.get("text");
+  assert.match(cardMessage, /^Ciao sono \*Cliente QA V2\*,\n\nHo prenotato:\n\n/);
+  assert.match(cardMessage, /^- 1 Adulti, 1 Over 65, 1 Studenti fino a 26 anni$/m);
   await paymentDialog.getByRole("button", { name: "Chiudi" }).click();
   await page.getByText(/Studenti fino a 26 anni/).waitFor();
   let after = await call("admin/state");
