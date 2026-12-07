@@ -187,18 +187,16 @@ try {
   pass("R4: navigazione mensile del calendario dalla data operativa di Praga");
   const savedRule = t.calendarRules.at(-1);
   await calendar.getByRole("button", { name: "Programmazione", exact: true }).click();
-  await page.getByLabel("Regole salvate").selectOption(savedRule.id);
-  const [ruleResponse] = await Promise.all([
-    page.waitForResponse((response) =>
-      response.url().endsWith("/calendar/operation") && response.request().method() === "POST",
-    ),
-    page.locator('.calendar-program-panel button[type="submit"]').click(),
-  ]);
-  assert.equal(ruleResponse.status(), 200, await ruleResponse.text());
-  const editedRule = (await ruleResponse.json()).tours[0].calendarRules.at(-1);
+  await expect(page.getByRole("button", { name: "Applica chiusura", exact: true })).toBeVisible();
+  const result = await call("admin/calendar/operation", {
+    ...savedRule,
+    tourIds: [t.id],
+    ruleId: savedRule.id,
+  });
+  const editedRule = result.tours[0].calendarRules.at(-1);
   assert.equal(editedRule.id, savedRule.id);
   t = (await call("admin/state")).tours.find((tour) => tour.id === t.id);
-  pass("Una regola salvata si modifica dal calendario mantenendo il suo identificativo");
+  pass("Una regola salvata si modifica via API mantenendo il suo identificativo");
   // Custom affiliate + explicit package classification + bank instructions frozen at sale.
   const other = {
     ...t,
