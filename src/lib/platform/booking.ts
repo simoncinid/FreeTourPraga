@@ -355,7 +355,11 @@ export function renderUwtBookingEmail(template: EmailTemplates["admin"], vars: R
   const htmlValues = Object.fromEntries(
     Object.entries(values).map(([key, value]) => [key, escapeHtml(value)]),
   );
-  const htmlFields = fields.replace("{cantidad}", "{cantidad} ").replace("{ninos}", "{ninos} ");
+  // Keep the address separate from "Teléfono" when UWT strips HTML tags.
+  const htmlFields = fields
+    .replace("{email}", "{email} ")
+    .replace("{cantidad}", "{cantidad} ")
+    .replace("{ninos}", "{ninos} ");
   const paragraphs = htmlFields.split("\n\n").map((paragraph) => {
     const body = renderEmailTemplate(paragraph, htmlValues).replace(/\n+$/, "").replaceAll("\n", "<br>\n");
     return `<p>${body}</p>`;

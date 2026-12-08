@@ -10,6 +10,7 @@ import {
   UWT_ADMIN_SUBJECT,
   cf7MailForSlug,
 } from "../src/lib/platform/cf7-mail-map";
+import { renderUwtBookingEmail } from "../src/lib/platform/booking";
 
 describe("UWT / CF7 admin email contract", () => {
   it("keeps the exact admin subject expected by UWT", () => {
@@ -52,6 +53,22 @@ describe("UWT / CF7 admin email contract", () => {
       "--",
       "Este e-mail se ha enviado vía FORMULARIO DE RESERVAS desde Free Tour Praga http://freetourpraga.com",
     ].join("\n"));
+  });
+
+  it("keeps the address separate from Teléfono when HTML tags and line breaks are stripped", () => {
+    const email = "cliente@example.com";
+    const telefono = "+420123456789";
+    const mail = renderUwtBookingEmail(defaultEmailTemplates().admin, {
+      nome: "Cliente Test",
+      fecha: "24/11/2026",
+      email,
+      telefono,
+      note: "",
+    });
+    const flattened = mail.html.replace(/<[^>]*>/g, "").replace(/[\r\n]/g, "");
+    assert.equal(flattened.match(/Email:\s+([^\s:]+)/)?.[1], email);
+    assert.ok(flattened.includes(`${email} Teléfono: ${telefono}`));
+    assert.ok(mail.text.includes(`Email: ${email}\n\nTeléfono: ${telefono}`));
   });
 
   it("maps official tour slugs to CF7 UWT names and customer subjects", () => {
