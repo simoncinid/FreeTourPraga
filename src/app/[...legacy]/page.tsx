@@ -45,9 +45,9 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
         description: article.caption,
         url: path,
         locale: "it_IT",
-        images: [
+        ...(article.imageUrl && { images: [
           { url: article.imageUrl, alt: article.imageAlt || article.title },
-        ],
+        ] }),
       },
     };
   if (page)

@@ -31,6 +31,7 @@ const hiddenText = z.array(z.string().max(1400).refine((value) => {
   }
 })).max(2000).optional();
 const articleHref = z.union([z.literal(""), localPath, https]);
+const optionalArticleImage = z.union([z.literal(""), tourSchema.shape.imageUrl]).default("");
 export const blogBlockSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("text"),
@@ -52,7 +53,7 @@ export const blogBlockSchema = z.discriminatedUnion("type", [
     heading: optionalText(250),
     headingHtml: z.string().max(6000).transform(sanitizeRichText).optional(),
     text: z.string().trim().min(1).max(20000),
-    imageUrl: tourSchema.shape.imageUrl,
+    imageUrl: optionalArticleImage,
     alt: optionalText(250),
     caption: optionalText(1000),
     captionHtml: z.string().max(12000).transform(sanitizeRichText).optional(),
@@ -91,9 +92,9 @@ export const blogArticleSchema = z
     updatedAt: z.string().datetime().optional(),
     title: short,
     titleHtml: z.string().max(6000).transform(sanitizeRichText).optional(),
-    caption: body,
+    caption: optionalText(5000),
     captionHtml: z.string().max(30000).transform(sanitizeRichText).optional(),
-    imageUrl: tourSchema.shape.imageUrl,
+    imageUrl: optionalArticleImage,
     imageAlt: optionalText(250),
     intro: optionalText(20000),
     introHtml: z.string().max(100000).transform(sanitizeRichText).optional(),

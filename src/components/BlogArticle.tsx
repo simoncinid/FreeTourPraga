@@ -59,18 +59,24 @@ function ArticleImage({
   );
 }
 
-export function BlogArticle({ guide, preview = false, content }: {
+export function BlogArticle({ guide, preview = false, content, onRemoveBlock, onAddPhoto }: {
   guide: GuideItem;
   preview?: boolean;
   content?: SiteContent;
+  onRemoveBlock?: (index: number) => void;
+  onAddPhoto?: (path: string) => void;
 }) {
   const cta = guideCta(guide);
+  const cover = guideImage(guide);
+  const omitCover = !preview && guide.sourceUrl ? cover : undefined;
   const navigation = content ? siteNavigation(content) : defaultNavigation;
   const useful = navigation.find(({ href }) => canonicalPath(href) === "/informazioni-utili");
   const isUseful = guide.channel === "useful" || useful?.children?.some(({ href }) =>
     canonicalPath(href) === canonicalPath(guidePath(guide)),
   );
   const backHref = isUseful ? "/informazioni-utili" : "/blog";
+  const footerLink = articleEdit(guide, "footerBackLabel");
+  const showFooter = preview || !guide.hiddenText?.includes(footerLink["data-cms"]);
   return (
     <article className={styles.article}>
       <RemovedContentStyles fields={guide.hiddenText ?? []} />
@@ -79,7 +85,7 @@ export function BlogArticle({ guide, preview = false, content }: {
           <ArrowLeft size={14} aria-hidden />
           <span {...articleEdit(guide, "backLabel")}><InlineCopy html={guide.formattedText?.backLabel}>{guide.backLabel?.trim() || "Tutte le guide"}</InlineCopy></span>
         </Link>
-        <header className={styles.hero}>
+        <header className={`${styles.hero}${!cover && !preview ? ` ${styles.noCover}` : ""}`}>
           <div className={styles.heroCopy}>
             <span className={styles.kicker} {...articleEdit(guide, "kicker")}>
               <InlineCopy html={guide.formattedText?.kicker}>{guide.kicker?.trim() || "Il blog di FreeTourPraga"}</InlineCopy>
@@ -99,15 +105,17 @@ export function BlogArticle({ guide, preview = false, content }: {
                 html={guide.captionHtml!}
                 {...articleEdit(guide, "captionHtml", "inline")}
               />
-            ) : (
-              <p {...articleEdit(guide, "captionHtml", "inline")}>{guide.caption}</p>
+            ) : (guide.caption || preview) && (
+              <p {...articleEdit(guide, "captionHtml", "inline")} data-cms-value={!guide.caption ? "" : undefined}>
+                {guide.caption || "Aggiungi una sintesi"}
+              </p>
             )}
             <span className={styles.copyRule} aria-hidden />
           </div>
-          <div className={styles.cover}>
+          {cover ? <div className={styles.cover}>
             <Image
               {...articleEdit(guide, "imageUrl", "image")}
-              src={guideImage(guide)}
+              src={cover}
               unoptimized={preview}
               alt={guide.imageAlt || guide.title}
               fill
@@ -115,22 +123,34 @@ export function BlogArticle({ guide, preview = false, content }: {
               sizes="(min-width: 1152px) 596px, (min-width: 768px) 54vw, calc(100vw - 32px)"
               className={styles.coverImage}
             />
-          </div>
+          </div> : preview && onAddPhoto && (
+            <button type="button" className={`button-secondary ${styles.addCover}`} onClick={() => onAddPhoto("imageUrl")}>
+              Aggiungi copertina
+            </button>
+          )}
         </header>
         {guide.intro || guide.blocks?.length || cta || preview ? (
           <div className={styles.body}>
             {(guide.intro || preview) && (
               <div
                 {...articleEdit(guide, "introHtml", "html")}
+                data-cms-value={!guide.introHtml && !guide.intro ? "" : undefined}
                 className={`${styles.prose} ${styles.intro}`}
               >
-                {guide.introHtml ? <RichContent html={guide.introHtml} /> : guide.intro ? <Paragraphs text={guide.intro} /> : <p>Introduzione facoltativa</p>}
+                {guide.introHtml ? <RichContent html={guide.introHtml} omitImage={omitCover} /> : guide.intro ? <Paragraphs text={guide.intro} /> : <p>Introduzione facoltativa</p>}
               </div>
             )}
             {(guide.blocks ?? []).map((block, index) => {
+              const remove = preview && onRemoveBlock && (
+                <button type="button" className={`button-secondary button-danger ${styles.removeBlock}`}
+                  onClick={() => onRemoveBlock(index)}>
+                  Rimuovi blocco
+                </button>
+              );
               if (block.type === "text")
                 return (
                   <section key={index} className={styles.prose}>
+                    {remove}
                     {(block.heading || preview) && (
                       <h2 {...articleEdit(guide, `blocks.${index}.headingHtml`, "inline")}>
                         {block.headingHtml ? <RichInline html={block.headingHtml} /> : block.heading || "Titolo facoltativo"}
@@ -144,32 +164,42 @@ export function BlogArticle({ guide, preview = false, content }: {
                       )}
                     >
                       {block.html ? (
-                        <RichContent html={block.html} />
+                        <RichContent html={block.html} omitImage={omitCover} />
                       ) : (
                         <Paragraphs text={block.text} />
                       )}
                     </div>
                   </section>
                 );
-              if (block.type === "image")
+              if (block.type === "image") {
+                if (!preview && !block.imageUrl) return null;
                 return (
                   <div key={index} className={styles.wide}>
-                    <ArticleImage block={block} guide={guide} index={index} preview={preview} />
+                    {remove}
+                    {block.imageUrl && <ArticleImage block={block} guide={guide} index={index} preview={preview} />}
                   </div>
                 );
+              }
               return (
                 <section key={index} className={styles.split}>
                   <div className={styles.splitCopy}>
+                    {remove}
                     {(block.heading || preview) && (
                       <h2 {...articleEdit(guide, `blocks.${index}.headingHtml`, "inline")}>
                         {block.headingHtml ? <RichInline html={block.headingHtml} /> : block.heading || "Titolo facoltativo"}
                       </h2>
                     )}
                     <div {...articleEdit(guide, `blocks.${index}.html`, "html")}>
-                      {block.html ? <RichContent html={block.html} /> : <Paragraphs text={block.text} />}
+                      {block.html ? <RichContent html={block.html} omitImage={omitCover} /> : <Paragraphs text={block.text} />}
                     </div>
                   </div>
-                  <ArticleImage block={block} guide={guide} index={index} preview={preview} />
+                  {block.imageUrl
+                    ? <ArticleImage block={block} guide={guide} index={index} preview={preview} />
+                    : preview && onAddPhoto && (
+                      <button type="button" className="button-secondary" onClick={() => onAddPhoto(`blocks.${index}.imageUrl`)}>
+                        Aggiungi foto al blocco
+                      </button>
+                    )}
                 </section>
               );
             })}
@@ -192,16 +222,16 @@ export function BlogArticle({ guide, preview = false, content }: {
             )}
           </div>
         ) : null}
-        <footer className={styles.articleFooter}>
+        {showFooter && <footer className={styles.articleFooter}>
           <Link
             href={backHref}
             data-cms-hide-parent
             className={`button-primary ${styles.articleFooterCta}`}
           >
             <ArrowLeft size={16} aria-hidden />
-            <span {...articleEdit(guide, "footerBackLabel")}><InlineCopy html={guide.formattedText?.footerBackLabel}>{guide.footerBackLabel?.trim() || "Torna a tutte le guide"}</InlineCopy></span>
+            <span {...footerLink}><InlineCopy html={guide.formattedText?.footerBackLabel}>{guide.footerBackLabel?.trim() || "Torna a tutte le guide"}</InlineCopy></span>
           </Link>
-        </footer>
+        </footer>}
       </div>
     </article>
   );

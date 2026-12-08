@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 // import { ImageSourceField } from "./ImageSourceField";
 import { guidePath, guideSlug } from "@/lib/public-paths";
+import { articleEdit } from "@/lib/visual-content";
 import type { BlogBlock, SiteContent } from "@/lib/platform/content";
 import {
   recordsCss as css,
@@ -959,6 +960,24 @@ export function BlogArticleEditor({
                     applyDraft({ ...draft, ctaEnabled: e.target.checked, ctaLabel: draft.ctaLabel || "Scopri i tour", ctaHref: draft.ctaHref || "/tour" })} />
                   Mostra il pulsante finale
                 </label>
+                {([
+                  ["kicker", "Mostra l’occhiello sopra il titolo"],
+                  ["backLabel", "Mostra il link di ritorno in alto"],
+                  ["footerBackLabel", "Mostra il link di ritorno in fondo"],
+                ] as const).map(([field, label]) => {
+                  const id = articleEdit(draft, field)["data-cms"];
+                  const hidden = draft.hiddenText ?? [];
+                  return (
+                    <label className="flex gap-2" key={field}>
+                      <input type="checkbox" checked={!hidden.includes(id)} disabled={locked}
+                        onChange={(event) => applyDraft({
+                          ...draft,
+                          hiddenText: event.target.checked ? hidden.filter((entry) => entry !== id) : [...hidden, id],
+                        })} />
+                      {label}
+                    </label>
+                  );
+                })}
                 <label>Titolo SEO
                   <input className="text-input" maxLength={250} value={draft.seoTitle ?? ""} onChange={(e) => applyDraft({ ...draft, seoTitle: e.target.value })} />
                 </label>

@@ -11,7 +11,7 @@ import Link from "next/link";
 import { createPortal } from "react-dom";
 import { observePreviewMounts } from "./CmsPreviewMount";
 import { BlogArticle } from "./BlogArticle";
-import type { GuideItem } from "@/lib/guides";
+import { reorderGuideBlocks, type GuideItem } from "@/lib/guides";
 import { writeContentPath } from "@/lib/visual-content";
 import { siteNavigation } from "@/lib/navigation";
 import { ImageSourceField } from "./ImageSourceField";
@@ -737,13 +737,29 @@ export function VisualContentEditor({
       doc.removeEventListener("submit", submit, true);
     };
   }
-  function apply() {
+  function removeArticleBlock(index: number) {
+    if (!articleDraft || articleDraft.locked) return;
+    const guide = article.current ?? articleDraft.guide;
+    const remaining = (guide.blocks ?? []).map((_, i) => i).filter((i) => i !== index);
+    const next = { ...guide, ...reorderGuideBlocks(guide, remaining) };
+    article.current = next;
+    articleDraft.change(next);
+  }
+
+  function apply(removePhoto = false) {
     if (!selection) return;
+    const path = selection.binding.path;
+    if (removePhoto && selection.richImage === undefined && articleDraft &&
+      path[0] === "blocks" && articleDraft.guide.blocks?.[Number(path[1])]?.type === "image") {
+      removeArticleBlock(Number(path[1]));
+      setSelection(null);
+      return;
+    }
     const field = dialog.current?.querySelector<HTMLElement>("[contenteditable='true']");
     const rich = field ? readRichTextField(field) : undefined;
     const hasMedia = Boolean(field?.querySelector("img,hr,table"));
     const nextValue = rich ? (rich.plain || hasMedia ? rich.html : "") : value;
-    if (articleDraft && selection.kind === "image" && !/^(?:\/(?!\/)|https:\/\/)/i.test(value.trim())) {
+    if (!removePhoto && articleDraft && selection.kind === "image" && !/^(?:\/(?!\/)|https:\/\/)/i.test(value.trim())) {
       setNotice("Inserisci un percorso immagine o un URL HTTPS.");
       return;
     }
@@ -754,7 +770,9 @@ export function VisualContentEditor({
     const savedHidden = storedValue(hiddenBinding) as string[] | undefined;
     const hidden = (draftValue(hiddenBinding) as string[] | undefined) ?? [];
     const wasHidden = hidden.includes(id);
-    const hide = Boolean(rich && !rich.plain && !hasMedia);
+    const optionalArticleText = selection.binding.scope === "article" &&
+      ["introHtml", "captionHtml", "headingHtml"].includes(path.at(-1) ?? "");
+    const hide = Boolean(rich && !rich.plain && !hasMedia && !optionalArticleText);
     const nextHidden = hide ? [...new Set([...hidden, id])] : hidden.filter((entry) => entry !== id);
     if (hide !== wasHidden && !articleDraft)
       put(hiddenBinding, nextHidden.length || savedHidden ? nextHidden : undefined);
@@ -780,9 +798,19 @@ export function VisualContentEditor({
         setNotice("Foto non più presente. Ricarica la pagina.");
         return;
       }
-      image.setAttribute("src", value.trim());
-      image.setAttribute("alt", extras[0]?.value || "");
+      if (removePhoto) {
+        const figure = image.parentElement;
+        if (figure?.matches("figure") && [...figure.children].every((child) =>
+          child === image || child.matches("figcaption"),
+        )) figure.remove();
+        else image.remove();
+      } else {
+        image.setAttribute("src", value.trim());
+        image.setAttribute("alt", extras[0]?.value || "");
+      }
       put(selection.binding, parsed.body.innerHTML);
+    } else if (removePhoto) {
+      put(selection.binding, "");
     } else {
       if (selection.kind === "money") {
         const amount = Number(value.replace(",", "."));
@@ -1090,7 +1118,19 @@ export function VisualContentEditor({
           />
         </div>
       </div>
-      {articleMount && articleDraft && createPortal(<BlogArticle guide={articleDraft.guide} preview />, articleMount)}
+      {articleMount && articleDraft && createPortal(
+        <BlogArticle
+          guide={articleDraft.guide}
+          preview
+          onRemoveBlock={articleDraft.locked ? undefined : removeArticleBlock}
+          onAddPhoto={articleDraft.locked ? undefined : (path) => open({
+            scope: "article",
+            key: articleDraft.guide.id || `guide:${guideSlug(articleDraft.guide)}`,
+            path: path.split("."),
+          }, "image", "")}
+        />,
+        articleMount,
+      )}
       {selection && (
         <dialog
           ref={dialog}
@@ -1169,6 +1209,14 @@ export function VisualContentEditor({
               {articleDraft ? "Pubblica articoli per salvare la bozza." : "La modifica viene applicata alla bozza e salvata quando pubblichi."}
             </p>
             <div className={css.actions}>
+              {selection.kind === "image" && selection.binding.scope === "article" &&
+                (selection.richImage !== undefined ||
+                  (articleDraft && Boolean(draftValue(selection.binding)))) && (
+                <button type="button" className="button-secondary button-danger" disabled={uploading}
+                  onClick={() => apply(true)}>
+                  Rimuovi foto
+                </button>
+              )}
               <button
                 type="button"
                 className="button-secondary"
@@ -1188,7 +1236,7 @@ export function VisualContentEditor({
                       !Number.isFinite(Number(value)) ||
                       Number(value) < 0))
                 }
-                onClick={apply}
+                onClick={() => apply()}
               >
                 Applica alla bozza
               </button>

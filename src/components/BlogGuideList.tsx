@@ -100,9 +100,9 @@ export function BlogGuideList({
               href={guide.href}
               className={`${styles.article} card overflow-hidden no-underline text-inherit`}
             >
-              <div className={styles.articleMedia}>
+              {guide.imageUrl && <div className={styles.articleMedia}>
                 <Image
-                  src={guideImage(guide) || "/images/hero-prague-mobile.webp"}
+                  src={guideImage(guide)}
                   alt={guide.imageAlt || ""}
                   fill
                   sizes={singleRow
@@ -110,14 +110,14 @@ export function BlogGuideList({
                     : "(min-width: 1280px) 18vw, (min-width: 768px) 22vw, 45vw"}
                   className="object-cover"
                 />
-              </div>
+              </div>}
               <div className={styles.articleBody}>
                 <h2 className={`title-md ${styles.articleTitle}`}>
                   {guide.title}
                 </h2>
-                <p className={`body-sm ${styles.articleCaption}`}>
+                {guide.caption && <p className={`body-sm ${styles.articleCaption}`}>
                   {guide.caption}
-                </p>
+                </p>}
               </div>
             </Link>
           ))}

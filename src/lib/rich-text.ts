@@ -52,6 +52,10 @@ export function normalizeLegacyFonts(html: string) {
 
 /** Text formatting and links only; no WordPress classes, forms, scripts or embeds. */
 export function sanitizeRichText(html: string) {
+  return sanitizeRichTextWithoutImage(html);
+}
+
+export function sanitizeRichTextWithoutImage(html: string, imageUrl?: string) {
   return sanitizeHtml(normalizeLegacyFonts(html), {
     allowedTags: [
       "p",
@@ -123,6 +127,7 @@ export function sanitizeRichText(html: string) {
     exclusiveFilter: (frame) => {
       if (frame.tag !== "img") return false;
       const src = frame.attribs.src || "";
+      if (imageUrl && src === imageUrl) return true;
       if (
         /^\/api\/media\/[-a-f0-9]{36}\.webp$/.test(src) ||
         /^\/images\/(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_-]+\.(?:png|webp|jpe?g|avif)$/.test(

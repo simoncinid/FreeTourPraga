@@ -9,9 +9,38 @@ import {
   blogArticleSchema,
   siteContentSchema,
 } from "../src/lib/platform/content-validation";
-import { findGuide, guideCta } from "../src/lib/guides";
+import { findGuide, guideCta, reorderGuideBlocks } from "../src/lib/guides";
+import { articleEdit } from "../src/lib/visual-content";
 
 const article = () => ({ ...defaultSiteContent().gallery[0] });
+
+test("publishing without a cover or split photo preserves article text and visibility after deleting blocks", () => {
+  const draft = { ...article(), id: "optional-article-media" };
+  const input = {
+    ...draft,
+    imageUrl: "",
+    caption: "",
+    blocks: [
+      { type: "image", imageUrl: draft.imageUrl },
+      { type: "split", text: "Testo da mantenere", imageUrl: "" },
+    ],
+    hiddenText: [
+      articleEdit(draft, "blocks.0.captionHtml")["data-cms"],
+      articleEdit(draft, "blocks.1.headingHtml")["data-cms"],
+      articleEdit(draft, "footerBackLabel")["data-cms"],
+    ],
+  };
+  const parsed = blogArticleSchema.parse(input);
+  const updated = blogArticleSchema.parse({ ...parsed, ...reorderGuideBlocks(parsed, [1]) });
+  assert.equal(updated.imageUrl, "");
+  assert.equal(updated.caption, "");
+  assert.deepEqual(updated.blocks.map((block) => [block.type, "text" in block && block.text]), [["split", "Testo da mantenere"]]);
+  assert.deepEqual(updated.hiddenText, [
+    articleEdit(draft, "blocks.0.headingHtml")["data-cms"],
+    articleEdit(draft, "footerBackLabel")["data-cms"],
+  ]);
+  assert.equal(blogArticleSchema.safeParse({ ...updated, title: "" }).success, false);
+});
 
 test("new and legacy blog articles never receive an automatic CTA", () => {
   const base = defaultSiteContent();

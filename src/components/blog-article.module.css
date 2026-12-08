@@ -31,6 +31,18 @@
   padding-block: 22px;
   min-width: 0;
 }
+.hero.noCover {
+  grid-template-columns: minmax(0, 1fr);
+}
+.noCover .heroCopy {
+  max-width: 760px;
+}
+.addCover {
+  justify-self: start;
+}
+.removeBlock {
+  margin-bottom: 12px;
+}
 .kicker {
   display: block;
   color: rgb(var(--primary));

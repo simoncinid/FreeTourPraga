@@ -25,7 +25,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
       description: guide.caption,
       url: guidePath(guide),
       locale: "it_IT",
-      images: [{ url: guideImage(guide), alt: guide.imageAlt || guide.title }],
+      ...(guide.imageUrl && { images: [{ url: guideImage(guide), alt: guide.imageAlt || guide.title }] }),
     },
   };
 }
