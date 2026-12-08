@@ -36,5 +36,5 @@ export default async function GuidePage({ params }: Props) {
   const guide = findGuide(c.gallery, slug);
   if (!guide) notFound();
   if (guidePath(guide) !== `/blog/${slug}`) permanentRedirect(guidePath(guide));
-  return <BlogArticle guide={guide} />;
+  return <BlogArticle guide={guide} content={c} />;
 }

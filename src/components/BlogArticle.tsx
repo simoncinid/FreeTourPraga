@@ -10,6 +10,9 @@ import { RichContent } from "./RichContent";
 import { RemovedContentStyles } from "./RemovedContentStyles";
 import { InlineCopy, RichInline } from "./RichInline";
 import { richHasText } from "@/lib/rich-text";
+import { canonicalPath, guidePath } from "@/lib/public-paths";
+import { defaultNavigation, siteNavigation } from "@/lib/navigation";
+import type { SiteContent } from "@/lib/platform/content";
 
 function Paragraphs({ text }: { text: string }) {
   return (
@@ -56,13 +59,23 @@ function ArticleImage({
   );
 }
 
-export function BlogArticle({ guide, preview = false }: { guide: GuideItem; preview?: boolean }) {
+export function BlogArticle({ guide, preview = false, content }: {
+  guide: GuideItem;
+  preview?: boolean;
+  content?: SiteContent;
+}) {
   const cta = guideCta(guide);
+  const navigation = content ? siteNavigation(content) : defaultNavigation;
+  const useful = navigation.find(({ href }) => canonicalPath(href) === "/informazioni-utili");
+  const isUseful = guide.channel === "useful" || useful?.children?.some(({ href }) =>
+    canonicalPath(href) === canonicalPath(guidePath(guide)),
+  );
+  const backHref = isUseful ? "/informazioni-utili" : "/blog";
   return (
     <article className={styles.article}>
       <RemovedContentStyles fields={guide.hiddenText ?? []} />
       <div className={styles.shell}>
-        <Link href="/blog" data-cms-hide-parent className={styles.back}>
+        <Link href={backHref} data-cms-hide-parent className={styles.back}>
           <ArrowLeft size={14} aria-hidden />
           <span {...articleEdit(guide, "backLabel")}><InlineCopy html={guide.formattedText?.backLabel}>{guide.backLabel?.trim() || "Tutte le guide"}</InlineCopy></span>
         </Link>
@@ -181,7 +194,7 @@ export function BlogArticle({ guide, preview = false }: { guide: GuideItem; prev
         ) : null}
         <footer className={styles.articleFooter}>
           <Link
-            href="/blog"
+            href={backHref}
             data-cms-hide-parent
             className={`button-primary ${styles.articleFooterCta}`}
           >

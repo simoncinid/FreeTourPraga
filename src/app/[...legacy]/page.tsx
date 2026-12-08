@@ -26,6 +26,7 @@ async function resolve(params: Props["params"]) {
       (tour) => tourPath(tour) === path || tour.slug === tourSlug,
     ),
     article: content.gallery.find((article) => guidePath(article) === path),
+    content,
     page,
   };
 }
@@ -58,10 +59,10 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   return {};
 }
 export default async function Page({ params }: Props) {
-  const { tour, article, page } = await resolve(params);
+  const { tour, article, content, page } = await resolve(params);
   if (tour)
     return <TourDetailPage params={Promise.resolve({ slug: tour.slug })} />;
-  if (article) return <BlogArticle guide={article} />;
+  if (article) return <BlogArticle guide={article} content={content} />;
   if (page)
     return (
       <ContentBlock pageKey={`legacy:${page.canonicalPath}`} page={page} />

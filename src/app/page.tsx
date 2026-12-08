@@ -87,31 +87,37 @@ export default async function HomePage() {
     .sort((a, b) => a.startsAt.localeCompare(b.startsAt))[0];
   return (
     <div className={styles.home}>
-      <div className={styles.lastMinuteBanner}>
-        {featured ? (
-          <Link href={tourPath(featured.tour)} className={styles.lastMinuteInner}>
-            <Zap size={18} aria-hidden />
-            <span>
-              <strong>Last minute −{featured.percent}%</strong>{" · "}{featured.tour.title}
-              {" · "}<time dateTime={featured.startsAt}>
-                {new Date(featured.startsAt).toLocaleString("it-IT", {
-                  timeZone: "Europe/Prague",
-                  day: "numeric",
-                  month: "short",
-                  hour: "2-digit",
-                  minute: "2-digit",
-                })}
-              </time>
-            </span>
-            <ArrowRight size={18} aria-hidden />
-          </Link>
-        ) : (
-          <p className={styles.lastMinuteInner}>
-            <Zap size={18} aria-hidden />
-            <span><strong>Last minute</strong>{" · "}Nessuna offerta disponibile al momento</span>
-          </p>
-        )}
-      </div>
+      {(featured || discount.multiTourPercent > 0) && (
+        <div className={styles.lastMinuteBanner}>
+          {featured ? (
+            <Link href={tourPath(featured.tour)} className={styles.lastMinuteInner}>
+              <Zap size={18} aria-hidden />
+              <span>
+                <strong>Last minute −{featured.percent}%</strong>{" · "}{featured.tour.title}
+                {" · "}<time dateTime={featured.startsAt}>
+                  {new Date(featured.startsAt).toLocaleString("it-IT", {
+                    timeZone: "Europe/Prague",
+                    day: "numeric",
+                    month: "short",
+                    hour: "2-digit",
+                    minute: "2-digit",
+                  })}
+                </time>
+              </span>
+              <ArrowRight size={18} aria-hidden />
+            </Link>
+          ) : (
+            <Link href="#sconto-pacchetti" className={styles.lastMinuteInner}>
+              <Tag size={18} aria-hidden />
+              <span>
+                <strong>−{discount.multiTourPercent}% sui pacchetti</strong>{" · "}
+                Da {discount.minimumTours} tour a pagamento diversi per gli stessi partecipanti
+              </span>
+              <ArrowRight size={18} aria-hidden />
+            </Link>
+          )}
+        </div>
+      )}
       <div className={styles.aboveFold}>
         <section
           data-cms-background="hero"

@@ -899,7 +899,7 @@ a.lastMinuteInner:is(:hover, :focus-visible) strong {
   color: #431a0a;
   font-size: 0.9375rem;
   line-height: 1.5;
-  scroll-margin-top: 7rem;
+  scroll-margin-top: calc(var(--header-height) + 4rem);
 }
 
 .packageBanner svg {
