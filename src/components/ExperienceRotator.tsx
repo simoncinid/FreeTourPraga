@@ -6,7 +6,7 @@ import { CardCarousel } from "./CardCarousel";
 import Link from "next/link";
 import Image from "next/image";
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { ArrowRight, ChevronDown } from "lucide-react";
 import { TourCard } from "@/components/TourCard";
 import styles from "@/app/home.module.css";
@@ -24,8 +24,6 @@ export type ExperienceGroup = {
 
 const QuickBooking = dynamic(() => import("./QuickBooking").then((module) => module.QuickBooking));
 
-const IDLE_RESUME_MS = 3000;
-
 export function ExperienceRotator({
   groups,
   formattedText,
@@ -37,35 +35,10 @@ export function ExperienceRotator({
 }) {
   const [bookingTour, setBookingTour] = useState<Tour | null>(null);
   const [index, setIndex] = useState(0);
-  const [paused, setPaused] = useState(false);
-  const [hovered, setHovered] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
-  const rootRef = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
-  const resumeTimer = useRef<number | null>(null);
   const selectId = useId();
   const listboxId = useId();
-  const count = groups.length;
-  const rotateMs = Math.max(3, Math.min(intervalSeconds, 30)) * 1000;
-
-  function clearResumeTimer() {
-    if (resumeTimer.current != null) {
-      window.clearTimeout(resumeTimer.current);
-      resumeTimer.current = null;
-    }
-  }
-
-  /** Pausa il cambio categoria; riparte dopo 3s senza interazione. */
-  const pauseForInteraction = useCallback(() => {
-    setPaused(true);
-    clearResumeTimer();
-    resumeTimer.current = window.setTimeout(() => {
-      resumeTimer.current = null;
-      setPaused(false);
-    }, IDLE_RESUME_MS);
-  }, []);
-
-  useEffect(() => () => clearResumeTimer(), []);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -83,61 +56,16 @@ export function ExperienceRotator({
     };
   }, [menuOpen]);
 
-  useEffect(() => {
-    const root = rootRef.current;
-    if (!root) return;
-
-    const onInteract = () => pauseForInteraction();
-    root.addEventListener("scroll", onInteract, {
-      capture: true,
-      passive: true,
-    });
-    root.addEventListener("touchstart", onInteract, { passive: true });
-    root.addEventListener("touchmove", onInteract, { passive: true });
-    root.addEventListener("wheel", onInteract, { passive: true });
-    root.addEventListener("pointerdown", onInteract);
-
-    return () => {
-      root.removeEventListener("scroll", onInteract, true);
-      root.removeEventListener("touchstart", onInteract);
-      root.removeEventListener("touchmove", onInteract);
-      root.removeEventListener("wheel", onInteract);
-      root.removeEventListener("pointerdown", onInteract);
-    };
-  }, [pauseForInteraction]);
-
-  useEffect(() => {
-    if (
-      new URLSearchParams(window.location.search).has("cms-preview") ||
-      bookingTour ||
-      paused ||
-      hovered ||
-      count < 2 ||
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches
-    ) {
-      return;
-    }
-    const timer = window.setInterval(() => {
-      setIndex((current) => (current + 1) % count);
-    }, rotateMs);
-    return () => window.clearInterval(timer);
-  }, [bookingTour, count, paused, hovered, rotateMs]);
-
-  if (!count) return null;
+  if (!groups.length) return null;
   const group = groups[index] ?? groups[0];
 
   function go(next: number) {
-    setIndex((next + count) % count);
+    setIndex(next);
     setMenuOpen(false);
-    pauseForInteraction();
   }
 
   return (
-    <div
-      ref={rootRef}
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
-    >
+    <div>
       <div
         className={`${styles.experienceTabsDesktop} mb-6 flex flex-wrap justify-center gap-2 md:justify-start`}
         role="tablist"
@@ -259,7 +187,8 @@ export function ExperienceRotator({
         <CardCarousel
           key={group.title}
           label={`Tour: ${group.title}`}
-          autoPlay={false}
+          autoPlay={!bookingTour && !menuOpen}
+          intervalMs={intervalSeconds * 1000}
           peekMobile
         >
           {group.items.map((item) =>

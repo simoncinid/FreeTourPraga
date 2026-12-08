@@ -169,26 +169,29 @@ export default async function TourDetailPage({ params, searchParams }: Props) {
               </h1>
             )}
             <div className={ui.detailOffer}>
-              <div className={ui.detailPrice}>
-                <span>
-                  {label(
-                    "priceLabel",
-                    price.isFree ? "Prezzo" : "Tariffa intera adulti",
-                  )}
-                </span>
-                <strong>
-                  {adultEuro
-                    ? formatMoney(price.priceCents, tour.currency)
-                    : price.text}
-                </strong>
-                {adultEuro && (
+              <div className={ui.detailPriceRow}>
+                <div className={ui.detailPrice}>
                   <span>
-                    {adultEuro} {label("pricePersonLabel", "a persona")}
+                    {label(
+                      "priceLabel",
+                      price.isFree ? "Prezzo" : "Tariffa intera adulti",
+                    )}
                   </span>
-                )}
-                {price.isFree && tour.suggestedContribution && (
-                  <span>Offerta consigliata {tour.suggestedContribution}</span>
-                )}
+                  <strong>
+                    {adultEuro
+                      ? formatMoney(price.priceCents, tour.currency)
+                      : price.text}
+                  </strong>
+                  {adultEuro && (
+                    <span>
+                      {adultEuro} {label("pricePersonLabel", "a persona")}
+                    </span>
+                  )}
+                  {price.isFree && tour.suggestedContribution && (
+                    <span>Offerta consigliata {tour.suggestedContribution}</span>
+                  )}
+                </div>
+                {price.isFree && <span className={ui.freeTourStamp}>Offerta libera</span>}
               </div>
               <div className={ui.detailMeta}>
                 <span>
@@ -201,6 +204,18 @@ export default async function TourDetailPage({ params, searchParams }: Props) {
                   <span>{tour.language}</span>
                 </span>
               </div>
+              {tour.lastMinuteOffer && (
+                <p className={ui.detailLastMinute}>
+                  <strong className={ui.lastMinuteBadge}>Last minute −{tour.lastMinuteOffer.percent}%</strong>
+                  <time dateTime={tour.lastMinuteOffer.startsAt}>
+                    {new Date(tour.lastMinuteOffer.startsAt).toLocaleString("it-IT", {
+                      timeZone: "Europe/Prague",
+                      dateStyle: "long",
+                      timeStyle: "short",
+                    })}
+                  </time>
+                </p>
+              )}
             </div>
           </div>
         </div>

@@ -18,6 +18,7 @@ import {
   ShieldCheck,
   Tag,
   Users,
+  Zap,
 } from "lucide-react";
 import { TourCard } from "@/components/TourCard";
 import { TripAdvisorSection } from "@/components/TripAdvisorSection";
@@ -28,6 +29,7 @@ import { HeroTourCta } from "@/components/HeroTourCta";
 import { catalog, publicMultiTourDiscount, publicPage, publicSiteContent } from "@/lib/platform/public";
 import type { SiteContent } from "@/lib/platform/content";
 import type { Tour } from "@/lib/types";
+import { tourPath } from "@/lib/public-paths";
 
 export const dynamic = "force-dynamic";
 
@@ -80,21 +82,36 @@ export default async function HomePage() {
   const tours = scheduled.map((tour) => ({ ...tour, slots: [] }));
   const h = c.home;
   const groups = groupsFromCatalog(tours, h.groups);
+  const featured = tours
+    .flatMap((tour) => tour.lastMinuteOffer ? [{ tour, ...tour.lastMinuteOffer }] : [])
+    .sort((a, b) => a.startsAt.localeCompare(b.startsAt))[0];
   return (
     <div className={styles.home}>
-      {discount.multiTourPercent > 0 && (
-        <Link href="/tour" className={styles.multiTourOffer}>
-          <Tag size={18} aria-hidden />
-          <span className={styles.multiTourOfferDesktop}>
-            <strong>Risparmia il {discount.multiTourPercent}% sui tour a Praga.</strong>{" "}
-            Scegli almeno {discount.minimumTours} tour a pagamento diversi per gli stessi partecipanti.
-          </span>
-          <span className={styles.multiTourOfferMobile}>
-            <strong>−{discount.multiTourPercent}%</strong> su {discount.minimumTours}+ tour a pagamento
-          </span>
-          <ArrowRight size={18} aria-hidden />
-        </Link>
-      )}
+      <div className={styles.lastMinuteBanner}>
+        {featured ? (
+          <Link href={tourPath(featured.tour)} className={styles.lastMinuteInner}>
+            <Zap size={18} aria-hidden />
+            <span>
+              <strong>Last minute −{featured.percent}%</strong>{" · "}{featured.tour.title}
+              {" · "}<time dateTime={featured.startsAt}>
+                {new Date(featured.startsAt).toLocaleString("it-IT", {
+                  timeZone: "Europe/Prague",
+                  day: "numeric",
+                  month: "short",
+                  hour: "2-digit",
+                  minute: "2-digit",
+                })}
+              </time>
+            </span>
+            <ArrowRight size={18} aria-hidden />
+          </Link>
+        ) : (
+          <p className={styles.lastMinuteInner}>
+            <Zap size={18} aria-hidden />
+            <span><strong>Last minute</strong>{" · "}Nessuna offerta disponibile al momento</span>
+          </p>
+        )}
+      </div>
       <div className={styles.aboveFold}>
         <section
           data-cms-background="hero"
@@ -166,11 +183,11 @@ export default async function HomePage() {
             </div>
           </div>
         </section>
-        {h.stats.length > 0 && (
+        {(h.stats.length > 0 || discount.multiTourPercent > 0) && (
           <section className={`${styles.stats} border-b bg-white py-8`}>
             <div className="container-page">
               <ul
-                className={styles.benefits}
+                className={`${styles.benefits}${discount.multiTourPercent > 0 ? ` ${styles.benefitsWithDiscount}` : ""}`}
                 aria-label="I vantaggi di prenotare con noi"
               >
                 {h.stats.map((item, index) => {
@@ -178,7 +195,10 @@ export default async function HomePage() {
                   const titleWords = item.value.trim().split(/\s+/);
                   const titleMid = Math.ceil(titleWords.length / 2);
                   return (
-                    <li key={item.value} className={styles.benefit}>
+                    <li
+                      key={item.value}
+                      className={index === 2 ? `${styles.benefit} ${styles.bookingBenefit}` : styles.benefit}
+                    >
                       <Icon
                         size={28}
                         className={styles.benefitIcon}
@@ -210,13 +230,32 @@ export default async function HomePage() {
                     </li>
                   );
                 })}
+                {discount.multiTourPercent > 0 && (
+                  <li className={`${styles.benefit} ${styles.discountBenefit}`}>
+                    <Tag className={styles.benefitIcon} aria-hidden />
+                    <div>
+                      <a href="#sconto-pacchetti" className={styles.benefitTitle}>Più prenoti, più risparmi</a>
+                      <p className={styles.benefitLabel}>−{discount.multiTourPercent}% sui pacchetti</p>
+                    </div>
+                  </li>
+                )}
               </ul>
             </div>
           </section>
         )}
       </div>
-      <section className="editorial-section">
+      <section className={`editorial-section${discount.multiTourPercent > 0 ? ` ${styles.withPackageBanner}` : ""}`}>
         <div className="container-page">
+          {discount.multiTourPercent > 0 && (
+            <aside id="sconto-pacchetti" aria-label="Sconto pacchetti" className={styles.packageBanner}>
+              <Tag size={24} aria-hidden />
+              <p>
+                <strong>Risparmia il {discount.multiTourPercent}% con i pacchetti.</strong>{" "}
+                Aggiungi al carrello almeno {discount.minimumTours} tour a pagamento diversi per gli stessi partecipanti.
+                Lo sconto si applica automaticamente. Le tariffe last minute sono escluse dal pacchetto.
+              </p>
+            </aside>
+          )}
           <p
             {...siteInlineEdit("home.toursEyebrow")}
             className="uppercase-tag mb-3 text-primary"

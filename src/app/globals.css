@@ -3017,40 +3017,13 @@ body:has(.admin-shell) .back-to-top {
   align-items: center;
   gap: 8px;
 }
-.card-carousel-track {
-  display: flex;
-  flex: 1;
-  align-items: stretch;
-  gap: 20px;
-  overflow-x: auto;
-  scroll-snap-type: x mandatory;
-  scrollbar-width: none;
-  padding: 4px 0 16px;
-  min-width: 0;
-  -webkit-overflow-scrolling: touch;
-}
-.card-carousel-track::-webkit-scrollbar {
-  display: none;
-}
 .card-carousel-slide {
-  flex: 0 0 100%;
   min-width: 0;
-  scroll-snap-align: start;
 }
 .card-carousel-slide > :first-child {
   height: 100%;
   display: flex;
   flex-direction: column;
-}
-/* Mobile peek: lascia vedere un pezzo della slide successiva. */
-@media (max-width: 767px) {
-  .card-carousel-peek .card-carousel-track {
-    gap: 12px;
-    padding-right: 8px;
-  }
-  .card-carousel-peek .card-carousel-slide {
-    flex-basis: calc(100% - 36px);
-  }
 }
 .card-carousel-nav {
   display: grid;
@@ -3096,7 +3069,6 @@ body:has(.admin-shell) .back-to-top {
   width: 9px;
   height: 9px;
 }
-/* DV: zero overflow scrollabile → la rotella non viene mai intercettata. */
 .card-carousel-desktop .card-carousel-stage {
   gap: 12px;
 }
@@ -3105,44 +3077,44 @@ body:has(.admin-shell) .back-to-top {
   min-width: 0;
   overflow: clip;
   padding: 4px 0 16px;
+  touch-action: pan-y pinch-zoom;
 }
-.card-carousel-track-desktop {
+.card-carousel-track {
+  --carousel-step: 100%;
   display: flex;
   align-items: stretch;
   width: 100%;
-  gap: 0;
-  overflow: visible;
-  scroll-snap-type: none;
-  padding: 0;
-  will-change: transform;
+  transform: translateX(calc(var(--carousel-step) * var(--carousel-page) * -1));
   transition: transform 0.4s ease;
 }
 @media (prefers-reduced-motion: reduce) {
-  .card-carousel-track-desktop {
+  .card-carousel-track {
     transition: none;
   }
 }
 .card-carousel-page {
   display: flex;
-  flex: 0 0 100%;
+  flex: 0 0 var(--carousel-step);
   align-items: stretch;
-  justify-content: flex-start;
   gap: 20px;
   min-width: 0;
-  box-sizing: border-box;
 }
-/* DV: sempre 3 slot uguali — 1 o 2 card non si allargano. */
-.card-carousel-page .card-carousel-slide {
-  flex: 0 0 calc((100% - 40px) / 3);
-  width: calc((100% - 40px) / 3);
-  max-width: calc((100% - 40px) / 3);
-  min-width: 0;
-  scroll-snap-align: none;
+.card-carousel-slide {
+  flex: 0 0 100%;
 }
-/* Gallery DV: altezza = contenuto, niente colonna di bianco sotto il testo. */
+.card-carousel-desktop .card-carousel-slide {
+  flex-basis: calc((100% - 40px) / 3);
+}
+@media (max-width: 767px) {
+  .card-carousel-peek .card-carousel-track {
+    --carousel-step: calc(100% - 24px);
+  }
+  .card-carousel-peek .card-carousel-page {
+    padding-right: 12px;
+  }
+}
 .card-carousel-auto-height .card-carousel-page,
-.card-carousel-auto-height .card-carousel-track,
-.card-carousel-auto-height .card-carousel-track-desktop {
+.card-carousel-auto-height .card-carousel-track {
   align-items: flex-start;
 }
 .card-carousel-auto-height .card-carousel-slide > :first-child {
@@ -7207,14 +7179,14 @@ button.admin-modal-close:hover {
 }
 
 @media (max-width: 700px) {
-  .admin-shell:has(.admin-last-minute-page) {
+  .admin-shell:has(.admin-last-minute-page, .admin-coupons-page) {
     --admin-mobile-header-height: 56px;
     height: auto;
     max-height: none;
     min-height: 100dvh;
     overflow: visible;
   }
-  .admin-main.admin-last-minute-page {
+  .admin-main:is(.admin-last-minute-page, .admin-coupons-page) {
     display: flex;
     flex-direction: column;
     height: auto;
@@ -7224,11 +7196,11 @@ button.admin-modal-close:hover {
     padding: 14px 14px 24px;
     box-sizing: border-box;
   }
-  .admin-last-minute-page > header {
+  :is(.admin-last-minute-page, .admin-coupons-page) > header {
     flex: 0 0 auto;
     margin-bottom: 12px !important;
   }
-  .admin-last-minute-page > .admin-stage {
+  :is(.admin-last-minute-page, .admin-coupons-page) > .admin-stage {
     flex: 1 0 auto;
     min-height: 0;
     overflow: visible;

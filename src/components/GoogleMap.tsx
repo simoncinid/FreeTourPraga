@@ -29,7 +29,7 @@ export function GoogleMap({ tour, preview = false }: { tour: Tour; preview?: boo
         <iframe
           title={`Mappa di ${tour.title}`}
           src={mapEmbedUrl}
-          className="h-full w-full"
+          className="pointer-events-none h-full w-full md:pointer-events-auto"
           loading="lazy"
           referrerPolicy="no-referrer"
           allowFullScreen

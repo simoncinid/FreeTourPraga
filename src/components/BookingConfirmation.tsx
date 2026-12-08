@@ -7,6 +7,7 @@ import { bookingLabels, bookingState } from "@/lib/platform/booking-states";
 import { formatMoney } from "@/lib/format";
 import type { orderConfirmation } from "@/lib/platform/booking";
 type Receipt = Awaited<ReturnType<typeof orderConfirmation>>;
+const preReservationNote = "I posti sono pre-riservati ma non confermati: la conferma definitiva avviene solo dopo averci contattato su WhatsApp per concordare il pagamento. Fino ad allora i posti restano soggetti a disponibilità.";
 export function BookingConfirmation({ initialProof = "" }: { initialProof?: string }) {
   const [receipt, setReceipt] = useState<Receipt | null>(null),
     [proof, setProof] = useState(""),
@@ -83,9 +84,9 @@ export function BookingConfirmation({ initialProof = "" }: { initialProof?: stri
           {payment ? (
             <>
               <p className="mb-5">
-                I posti per i tour a pagamento sono riservati temporaneamente.
-                Riceverai una conferma per ogni tour dopo la registrazione del
-                saldo.
+                {payment.expiresAt
+                  ? "I posti per i tour a pagamento sono riservati temporaneamente. Riceverai una conferma per ogni tour dopo la registrazione del saldo."
+                  : preReservationNote}
               </p>
               <button
                 type="button"
@@ -115,13 +116,13 @@ export function BookingConfirmation({ initialProof = "" }: { initialProof?: stri
                     Totale da saldare <strong>{payment.amount}</strong>.
                   </p>
                   <p className="text-sm">
-                    I posti sono riservati fino al{" "}
-                    {new Date(payment.expiresAt).toLocaleString("it-IT", {
-                      timeZone: "Europe/Prague",
-                      dateStyle: "short",
-                      timeStyle: "short",
-                    })}{" "}
-                    (ora di Praga).
+                    {payment.expiresAt
+                      ? `I posti sono riservati fino al ${new Date(payment.expiresAt).toLocaleString("it-IT", {
+                          timeZone: "Europe/Prague",
+                          dateStyle: "short",
+                          timeStyle: "short",
+                        })} (ora di Praga).`
+                      : preReservationNote}
                   </p>
                   <a
                     className="button-primary"

@@ -23,6 +23,7 @@ import {
 import { isValidMonthDay } from "./annual-closures";
 import { getLastMinuteRules, lastMinutePeriodState, lastMinuteRuleIssue } from "./last-minute";
 import { commissionMatured } from "./commissions";
+import { couponUsage } from "./coupons";
 import { calendarOperationSchema } from "./validation";
 import { after, NextResponse } from "next/server";
 import { z } from "zod";
@@ -56,11 +57,12 @@ import {
 import {
   affiliateSchema,
   checkoutSchema,
+  couponSchema,
   publicCheckoutSchema,
   pageSchema,
   lastMinuteRuleSchema,
   settingsSchema,
-  tourSchema,
+  tourWriteSchema,
   localDateSchema,
 } from "./validation";
 import { affiliatePublicLink } from "./affiliates-wp";
@@ -268,7 +270,7 @@ export async function platformApi(request: Request, path: string[]) {
     if (route === "quote" && method === "POST") {
       await rateLimit(request, "quote", 60);
       const body = checkoutSchema
-        .pick({ items: true, affiliateCode: true })
+        .pick({ items: true, affiliateCode: true, couponCode: true })
         .parse(await jsonBody(request));
       const s = await transaction((s) => {
         releaseExpired(s);
@@ -415,6 +417,7 @@ export async function platformApi(request: Request, path: string[]) {
         ]);
         const snapshot = {
           ...s,
+          couponUses: couponUsage(s.orders),
           rateLimits: undefined,
           events: undefined,
           orders: undefined,
@@ -433,6 +436,32 @@ export async function platformApi(request: Request, path: string[]) {
           },
         };
         return workspace ? largeJson(request, snapshot) : ok(snapshot);
+      }
+      if (route === "admin/coupons" && ["PUT", "PATCH", "DELETE"].includes(method)) {
+        const payload = await jsonBody(request);
+        const id = method === "PUT" ? randomUUID() : z.object({ id: z.uuid() }).parse(payload).id;
+        const coupon = method === "DELETE" ? null : couponSchema.parse(payload);
+        if (coupon?.startsOn && coupon.endsOn && coupon.startsOn > coupon.endsOn)
+          throw new HttpError(400, "La data di fine deve essere uguale o successiva alla data di inizio.");
+        await transaction((s) => {
+          const coupons = s.coupons ?? [];
+          const previous = coupons.find((item) => item.id === id);
+          if (method !== "PUT" && !previous) throw new HttpError(404, "Coupon non trovato.");
+          if (!coupon) {
+            if (couponUsage(s.orders)[id]) throw new HttpError(409, "Il coupon è già stato utilizzato. Puoi disattivarlo.");
+            s.coupons = coupons.filter((item) => item.id !== id);
+            audit(s, user.email, "coupon.delete", previous!.code);
+            return;
+          }
+          if (coupons.some((item) => item.id !== id && item.code === coupon.code))
+            throw new HttpError(409, "Esiste già un coupon con questo codice.");
+          const next = { ...coupon, id };
+          s.coupons = previous
+            ? coupons.map((item) => item.id === id ? next : item)
+            : [...coupons, next];
+          audit(s, user.email, previous ? "coupon.update" : "coupon.create", coupon.code);
+        }, { generateSlots: false });
+        return ok({ ok: true });
       }
       if (route === "admin/partners/stats" && method === "GET") {
         const period = partnerPeriodSchema.parse({
@@ -1266,10 +1295,10 @@ export async function platformApi(request: Request, path: string[]) {
         return ok({ ok: true });
       }
       if (section === "tour" && method === "PUT") {
-        const input = tourSchema.parse(await jsonBody(request));
+        const payload = tourWriteSchema.parse(await jsonBody(request));
         if (
-          input.paymentMethods?.includes("bank_transfer") &&
-          !input.paymentInstructions?.trim()
+          payload.paymentMethods?.includes("bank_transfer") &&
+          !payload.paymentInstructions?.trim()
         )
           throw new HttpError(
             400,
@@ -1277,11 +1306,12 @@ export async function platformApi(request: Request, path: string[]) {
           );
         return ok(
           await transaction((s) => {
+            const old = s.tours.find((tour) => tour.id === payload.id);
+            const input = { ...payload, slots: payload.slots ?? structuredClone(old?.slots ?? []) };
             if (input.childMinAge >= input.adultMinAge)
               throw new HttpError(400, "Fasce di età non valide");
             if (s.tours.some((t) => t.id !== input.id && t.slug === input.slug))
               throw new HttpError(409, "Slug già in uso");
-            const old = s.tours.find((t) => t.id === input.id);
             if (old?.archivedAt) throw new HttpError(409, "Tour archiviato");
             if (
               old &&
@@ -1356,10 +1386,10 @@ export async function platformApi(request: Request, path: string[]) {
                 "Conserva lo slug del tour pubblicato o con prenotazioni esistenti",
               );
             if (
-              new Set(input.slots.map((x) => x.id)).size !== input.slots.length
+              payload.slots && new Set(payload.slots.map((x) => x.id)).size !== payload.slots.length
             )
               throw new HttpError(400, "ID partenza duplicati");
-            for (const slot of input.slots) {
+            for (const slot of payload.slots ?? []) {
               if (
                 s.tours.some(
                   (t) =>
@@ -1387,7 +1417,7 @@ export async function platformApi(request: Request, path: string[]) {
                 );
             }
             if (
-              old?.slots.some(
+              payload.slots && old?.slots.some(
                 (x) =>
                   s.bookings.some((b) => b.slotId === x.id) && !input.slots.some((n) => n.id === x.id),
               )

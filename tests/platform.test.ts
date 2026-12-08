@@ -23,6 +23,7 @@ import { calendarOperation } from "../src/lib/platform/calendar-operations";
 import { lastMinuteRuleIssue } from "../src/lib/platform/last-minute";
 import { bookingsReceivedOn } from "../src/lib/platform/time";
 import { generateScheduledSlots, publicTour } from "../src/lib/platform/scheduling";
+import { couponUsage } from "../src/lib/platform/coupons";
 let temp: string;
 before(async () => {
   if (process.env.TEST_POSTGRES === "1") {
@@ -91,6 +92,37 @@ test("server recalculates multi-tour discount; client amounts cannot change it",
     q.reduce((n, x) => n + x.totalCents, 0),
     6120,
   );
+});
+test("coupon quotes preserve the better package price and checkout consumes the last use once", async () => {
+  const promo = { id: randomUUID(), code: "PRAGA20", percent: 20, active: true, maxUses: 1 };
+  const slotId = "coupon-test-slot";
+  await transaction((s) => {
+    s.coupons = [promo];
+    s.tours[0].slots.push({ ...s.tours[0].slots[1], id: slotId });
+  });
+  const checkout = publicCheckoutSchema.parse({ ...input(slotId), couponCode: " praga20 " });
+  const state = await readState();
+  const [quoted] = quote(state, checkout);
+  assert.equal(quoted.discountCents, 580);
+  assert.equal(quoted.totalCents, 2320);
+  assert.equal(quoted.coupon?.code, "PRAGA20");
+  assert.equal(couponUsage(state.orders)[promo.id], undefined);
+  const limited = { ...checkout, items: [...checkout.items, ...input("castle-1", "castello-praga-mala-strana").items] };
+  assert.throws(() => quote({ ...state, coupons: [{ ...promo, percent: 5 }] }, limited), /pacchetto è più conveniente/);
+  assert.throws(() => quote({ ...state, coupons: [{ ...promo, startsOn: "2099-01-01" }] }, checkout), /validità/);
+  const discountedTour = {
+    ...state.tours[0],
+    seasonalOffers: [{ id: "season", from: "2000-01-01", to: "2099-12-31", percent: 15 }],
+  };
+  assert.throws(() => quote({ ...state, tours: [discountedTour, ...state.tours.slice(1)] }, checkout), /senza offerte/);
+  const keys = [randomUUID(), randomUUID()];
+  const attempts = await Promise.allSettled(keys.map((key) => createOrder(checkout, key)));
+  assert.equal(attempts.filter(({ status }) => status === "fulfilled").length, 1);
+  const rejected = attempts.find((attempt) => attempt.status === "rejected");
+  assert.match(rejected?.reason.message ?? "", /limite di utilizzi/);
+  const again = await createOrder(checkout, keys[attempts.findIndex(({ status }) => status === "fulfilled")]);
+  assert.equal(again.coupon?.id, promo.id);
+  assert.equal(couponUsage((await readState()).orders)[promo.id], 1);
 });
 test("opening dates restores bookability for the configured Prague Castle free tour", () => {
   const state = initialState();
@@ -213,6 +245,18 @@ test("last-minute discount applies inside the commercial window", async () => {
   const q = quote(s, input("old-town-4"));
   assert.equal(q[0].lastMinuteApplied, true);
   assert.equal(q[0].totalCents, Math.round(2900 * 0.8));
+  const listed = publicTour(s, s.tours[0]);
+  const slot = listed.slots.find(({ id }) => id === "old-town-4")!;
+  assert.equal(slot.lastMinutePercent, 20);
+  assert.deepEqual(listed.lastMinuteOffer, { startsAt: slot.startsAt, percent: 20 });
+  const soldOut = { ...s.tours[0], slots: [{ ...slot, lastMinutePercent: undefined, reserved: slot.capacity }] };
+  assert.equal(publicTour(s, soldOut).lastMinuteOffer, undefined);
+  const regular = input("castle-1", "castello-praga-mala-strana");
+  assert.deepEqual(
+    quote(s, { ...regular, items: [...regular.items, ...input("old-town-4").items] })
+      .map(({ discountCents }) => discountCents),
+    [0, 0],
+  );
   assert.equal(
     quote({ ...s, settings: { ...s.settings, lastMinuteHours: 12 } }, input("old-town-4"))[0].lastMinuteApplied,
     false,
@@ -266,8 +310,8 @@ test("commission recorded server side and removed on cancellation", async () => 
 });
 test("unpaid hold expiry releases inventory and emails the guest", async () => {
   await transaction((s) => {
-    const o = s.orders[0];
-    const b = s.bookings.find((b) => b.orderId === o.id)!;
+    const b = s.bookings.find((booking) => booking.slotId === "old-town-1" && booking.status !== "cancelled")!;
+    const o = s.orders.find((order) => order.id === b.orderId)!;
     b.status = "pending";
     b.paymentMethod = "whatsapp";
     b.paymentStatus = "pending";
@@ -337,6 +381,12 @@ test("mixed checkout acknowledges all items and only expires held seats awaiting
   const receipt = await orderConfirmation(order.token);
   assert.equal(order.totalCents, 2900);
   assert.equal(Date.parse(order.expiresAt) - Date.parse(order.createdAt), 90 * 60000);
+  assert.equal(receipt.payment?.expiresAt, order.expiresAt);
+  await transaction((s) => { s.settings.paymentHoldDisabled = true; });
+  const disabled = await orderConfirmation(order.token);
+  assert.equal(disabled.payment?.expiresAt, null);
+  assert.equal(disabled.payment?.card, receipt.payment?.card);
+  await transaction((s) => { s.settings.paymentHoldDisabled = false; });
   assert.deepEqual(receipt.bookings.map((booking) => booking.status), ["pending", "pending"]);
   const state = await readState();
   const freeBooking = state.bookings.find((booking) => booking.pnr === order.pnrs[1])!;

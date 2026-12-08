@@ -223,6 +223,16 @@
   color: var(--muted);
 }
 
+@media (min-width: 768px) {
+  .benefitsWithDiscount {
+    grid-template-columns: repeat(4, minmax(0, 1fr)) max-content;
+  }
+
+  .discountBenefit .benefitTitle {
+    white-space: nowrap;
+  }
+}
+
 @media (min-width: 1024px) {
   .home .stats {
     padding-block: 28px;
@@ -844,49 +854,77 @@
   }
 }
 
-.multiTourOffer {
+.lastMinuteBanner {
+  position: sticky;
+  top: calc(var(--header-height) + 1px);
+  z-index: 20;
+  background: #ffe6d8;
+  color: #431a0a;
+}
+
+.lastMinuteInner {
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 12px;
   padding: 10px 20px;
-  background: #ffe6d8;
-  color: #431a0a;
   font-size: 0.875rem;
   line-height: 1.4;
   text-decoration: none;
+  margin: 0;
 }
 
-.multiTourOffer svg {
+.lastMinuteInner svg {
   flex: 0 0 auto;
 }
 
-.multiTourOffer:is(:hover, :focus-visible) strong {
+a.lastMinuteInner:is(:hover, :focus-visible) strong {
   text-decoration: underline;
 }
 
-.multiTourOfferMobile {
-  display: none;
+.home > :global(.editorial-section).withPackageBanner {
+  --package-banner-gap: 32px;
+  padding-top: var(--package-banner-gap);
+}
+
+.packageBanner {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: var(--package-banner-gap);
+  padding: 16px 20px;
+  border: 1px solid #f3c7b1;
+  border-radius: 12px;
+  background: #fff3ea;
+  color: #431a0a;
+  font-size: 0.9375rem;
+  line-height: 1.5;
+  scroll-margin-top: 7rem;
+}
+
+.packageBanner svg {
+  flex: 0 0 auto;
+  color: #a42b0c;
+}
+
+.packageBanner strong {
+  display: block;
 }
 
 @media (max-width: 767px) {
-  .multiTourOffer {
+  .lastMinuteInner {
     gap: 8px;
     padding: 9px 12px;
     font-size: 0.75rem;
     line-height: 1.25;
   }
 
-  .multiTourOffer svg {
+  .lastMinuteInner svg {
     width: 14px;
     height: 14px;
   }
 
-  .multiTourOfferDesktop {
+  .benefitsWithDiscount .bookingBenefit {
     display: none;
-  }
-
-  .multiTourOfferMobile {
-    display: inline;
   }
 }

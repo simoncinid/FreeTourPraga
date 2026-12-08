@@ -352,6 +352,57 @@
   gap: 12px;
   justify-items: start;
 }
+.detailPriceRow {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.freeTourStamp {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 76px;
+  aspect-ratio: 1;
+  padding: 7px;
+  border: 4px double #a42b0c;
+  border-radius: 50%;
+  background: #fff3ea;
+  color: #a42b0c;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1.15;
+  letter-spacing: 0.04em;
+  text-align: center;
+  text-transform: uppercase;
+  transform: rotate(-10deg);
+}
+.cardFreeTourStamp {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+}
+.lastMinuteBadge {
+  width: fit-content;
+  border-radius: 999px;
+  padding: 5px 10px;
+  background: #a42b0c;
+  color: #fff;
+  font-size: 0.8125rem;
+  font-weight: 800;
+  line-height: 1.35;
+}
+.cardLastMinuteBadge {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+}
+.detailLastMinute {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  font-size: 0.875rem;
+}
 .detailPrice {
   display: grid;
   gap: 4px;

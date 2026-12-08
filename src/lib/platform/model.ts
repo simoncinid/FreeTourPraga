@@ -13,6 +13,7 @@ export type Reservation = {
   staffRead?: boolean;
   currency?: "EUR" | "CZK";
   discountEligible?: boolean;
+  coupon?: CouponRedemption;
   minimumContributionCents?: number;
   paidCents?: number;
   paidVia?: "paid_office" | "paid_link";
@@ -95,6 +96,7 @@ export type Order = {
   key: string;
   fingerprint: string;
   discountRules?: { minimumTours: number; multiTourPercent: number };
+  coupon?: CouponRedemption;
   pnrs: string[];
   token: string;
   totalCents: number;
@@ -183,6 +185,16 @@ export type LastMinuteRule = {
     bookings: { from: string; to: string };
   };
 };
+export type Coupon = {
+  id: string;
+  code: string;
+  percent: number;
+  active: boolean;
+  startsOn?: string;
+  endsOn?: string;
+  maxUses?: number;
+};
+export type CouponRedemption = Pick<Coupon, "id" | "code" | "percent">;
 export type Settings = {
   multiTourPercent: number;
   minimumTours: number;
@@ -250,6 +262,7 @@ export type PlatformState = {
   pages: Record<string, ContentPage>;
   settings: Settings;
   lastMinuteRules?: LastMinuteRule[];
+  coupons?: Coupon[];
   ota: OtaMessage[];
   inquiries: {
     id: string;

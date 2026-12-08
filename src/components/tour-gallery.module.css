@@ -164,16 +164,10 @@
   }
   .thumbnails {
     display: flex;
-    flex-wrap: nowrap;
+    flex-wrap: wrap;
     gap: 8px;
     max-height: none;
-    overflow-x: auto;
-    overflow-y: hidden;
-    scroll-snap-type: x proximity;
-    -webkit-overflow-scrolling: touch;
-    scrollbar-width: thin;
-    scrollbar-color: rgb(var(--primary)) #eee9e2;
-    padding-bottom: 2px;
+    overflow: visible;
   }
   .thumbnail {
     flex: 0 0 72px;

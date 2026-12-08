@@ -19,8 +19,9 @@ import type { EmailTemplates, Job, Order, PlatformState, Reservation } from "./m
 import { contentWhatsapp, siteContent } from "./content";
 import { bookingTourCode } from "../tour-code";
 import { amountPaid, fullyPaid } from "./booking-states";
-import { bestLastMinuteRule, getLastMinuteRules } from "./last-minute";
+import { bestLastMinuteRule, getLastMinuteRules, seasonalDiscountPercent } from "./last-minute";
 import { multiTourDiscounts } from "./multi-tour-discount";
+import { availableCoupon } from "./coupons";
 import { formatMoney } from "../format";
 import { site } from "../site";
 import { reservationIcs } from "./calendar";
@@ -374,7 +375,7 @@ export function renderUwtBookingEmail(template: EmailTemplates["admin"], vars: R
 export { releaseExpired } from "./payment-holds";
 export function quote(
   s: PlatformState,
-  input: Pick<CheckoutInput, "items" | "affiliateCode">,
+  input: Pick<CheckoutInput, "items" | "affiliateCode" | "couponCode">,
 ) {
   const settings = normalizeSettings(s.settings);
   if (
@@ -392,6 +393,7 @@ export function quote(
     );
   const now = Date.now();
   const bookingDate = pragueLocal(new Date(now).toISOString()).slice(0, 10);
+  const coupon = input.couponCode ? availableCoupon(s, input.couponCode, bookingDate) : undefined;
   const promotionRules = getLastMinuteRules({ settings, lastMinuteRules: s.lastMinuteRules });
   const prices = input.items.map((item) => {
     const { tour, slot } = slotFor(s, item);
@@ -447,13 +449,7 @@ export function quote(
     let unitChild = units.child;
     let unitInfant = units.infant;
     const date = pragueLocal(slot.startsAt).slice(0, 10);
-    const seasonal = (tour.seasonalOffers ?? []).reduce(
-      (best, offer) =>
-        date >= offer.from && date <= offer.to
-          ? Math.max(best, offer.percent)
-          : best,
-      0,
-    );
+    const seasonal = seasonalDiscountPercent(tour, date);
     const lastMinute = !units.fixedGroup
       ? bestLastMinuteRule(promotionRules, tour, bookingDate, date, startsAt - now)
       : undefined;
@@ -484,6 +480,7 @@ export function quote(
       currency: tour.currency ?? "EUR",
       categorySnapshot: categoryPrices?.snapshot,
       subtotalCents,
+      coupon: coupon && percent === 0 && !isFreeTour(tour) && subtotalCents > 0 ? coupon : undefined,
       minimumContributionCents: minimumContributionCents || undefined,
       discountEligible: !isFreeTour(tour),
       paymentMethods: paymentMethodsFor(tour),
@@ -506,7 +503,18 @@ export function quote(
           : "",
     };
   });
-  const discounts = multiTourDiscounts(prices, settings);
+  const packageDiscounts = multiTourDiscounts(prices, settings);
+  const couponDiscounts = prices.map((item) =>
+    item.coupon ? Math.round(item.subtotalCents * item.coupon.percent / 100) : 0,
+  );
+  if (coupon) {
+    const couponTotal = couponDiscounts.reduce((sum, amount) => sum + amount, 0);
+    if (!couponTotal) throw new HttpError(400, "Questo coupon vale sui tour a pagamento senza offerte attive.");
+    if (couponTotal <= packageDiscounts.reduce((sum, amount) => sum + amount, 0)) {
+      throw new HttpError(400, "Lo sconto pacchetto è più conveniente o equivalente. Rimuovi il coupon per proseguire.");
+    }
+  }
+  const discounts = coupon ? couponDiscounts : packageDiscounts;
   return prices.map((item, index) => ({
     ...item,
     discountCents: discounts[index],
@@ -573,13 +581,15 @@ export async function createOrder(
     const createdAt = Date.now();
     const now = new Date(createdAt).toISOString();
     const totalCents = prices.reduce((n, x) => n + x.totalCents, 0);
+    const coupon = prices.find((item) => item.coupon)?.coupon;
     const whatsapp = method === undefined && totalCents > 0;
     const order: Order = {
       id: randomUUID(),
       currency: prices[0].currency,
       key,
       fingerprint,
-      discountRules: { minimumTours: s.settings.minimumTours, multiTourPercent: s.settings.multiTourPercent },
+      discountRules: coupon ? undefined : { minimumTours: s.settings.minimumTours, multiTourPercent: s.settings.multiTourPercent },
+      coupon,
       pnrs: [],
       token,
       totalCents,
@@ -898,7 +908,7 @@ function whatsappPayment(state: PlatformState, order: Order) {
   const greeting = `Ciao sono *${bookings[0].name}*,\n\nHo prenotato:\n\n${visits.join("\n\n")}`;
   const content = siteContent(state.siteContent, state.pages);
   return {
-    expiresAt: order.expiresAt,
+    expiresAt: state.settings.paymentHoldDisabled ? null : order.expiresAt,
     amount,
     card: contentWhatsapp(
       content,

@@ -16,6 +16,18 @@ export const localDateSchema = z
     );
   }, "Data non valida");
 const text = (max = 200) => z.string().trim().min(1).max(max);
+export const couponCodeSchema = z.string().trim().toUpperCase().regex(
+  /^[A-Z0-9][A-Z0-9_-]{2,31}$/,
+  "Usa da 3 a 32 caratteri: lettere, numeri, trattini o underscore",
+);
+export const couponSchema = z.object({
+  code: couponCodeSchema,
+  percent: z.number().int().min(1).max(100),
+  active: z.boolean(),
+  startsOn: localDateSchema.optional(),
+  endsOn: localDateSchema.optional(),
+  maxUses: z.number().int().min(1).max(1000000).optional(),
+});
 export const contentSectionSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("text"),
@@ -128,6 +140,7 @@ export const checkoutSchema = z.object({
   notesHtml: z.string().max(16000).transform(sanitizeRichText).optional(),
   paymentMethod: z.enum(["cash", "bank_transfer"]),
   affiliateCode: z.string().max(40).default(""),
+  couponCode: couponCodeSchema.optional(),
   termsAccepted: z.literal(true),
   whatsappConsent: z.boolean().default(false),
 });
@@ -244,7 +257,7 @@ export const tourImageUrlSchema = z.string().refine((v) => {
     return false;
   }
 }, "Usa una foto caricata o un URL immagini autorizzato");
-export const tourSchema = z.object({
+const tourFieldsSchema = z.object({
   currency: z.enum(["EUR", "CZK"]).optional(),
   priceCategories: z
     .array(
@@ -611,7 +624,11 @@ export const tourSchema = z.object({
       }),
     )
     .max(5000),
-}).superRefine((v, ctx) => {
+});
+function requireTourDescriptions(
+  v: Pick<z.infer<typeof tourFieldsSchema>, "published" | "shortDescription" | "description">,
+  ctx: z.RefinementCtx,
+) {
   if (!v.published) return;
   if (!v.shortDescription.trim()) {
     ctx.addIssue({
@@ -627,7 +644,12 @@ export const tourSchema = z.object({
       message: "Completa la descrizione prima di pubblicare",
     });
   }
-});
+}
+export const tourSchema = tourFieldsSchema.superRefine(requireTourDescriptions);
+// The tour editor saves weekly rules while the calendar owns individual departures.
+export const tourWriteSchema = tourFieldsSchema.extend({
+  slots: tourFieldsSchema.shape.slots.optional(),
+}).superRefine(requireTourDescriptions);
 export const pageSchema = z.object({
   benefits: z
     .array(z.object({

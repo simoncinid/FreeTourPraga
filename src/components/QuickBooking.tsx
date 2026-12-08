@@ -141,6 +141,8 @@ export function QuickBooking({
     dynamic ? participants : undefined,
   );
   const free = isFreeTour(currentTour);
+  const lastMinuteFactor = 1 - (selected?.lastMinutePercent ?? 0) / 100;
+  const departurePrice = (cents: number) => Math.round(cents * lastMinuteFactor);
   const paidInCzk =
     !free &&
     currentTour.currency === "CZK" &&
@@ -298,7 +300,7 @@ export function QuickBooking({
                           hour: "2-digit",
                           minute: "2-digit",
                         },
-                      ),
+                      ) + (slot.lastMinutePercent ? ` · Last minute −${slot.lastMinutePercent}%` : ""),
                     })),
                 ]}
               />
@@ -311,7 +313,9 @@ export function QuickBooking({
                   label: categoryTitle(c.label, c.minAge, c.maxAge),
                   euro:
                     currentTour.currency === "CZK"
-                      ? estimatedEuroPrice(c.estimatedEuroCents)
+                      ? estimatedEuroPrice(c.estimatedEuroCents === undefined
+                          ? undefined
+                          : departurePrice(c.estimatedEuroCents))
                       : "",
                   value: quantities[c.id] ?? 0,
                   change: (value: number) =>
@@ -370,7 +374,7 @@ export function QuickBooking({
                       ? isFreeTour(currentTour) && !("displayFree" in band && band.displayFree)
                         ? "Offerta libera"
                         : "Gratis"
-                      : `${formatMoney(band.price, currentTour.currency)}${
+                      : `${formatMoney(departurePrice(band.price), currentTour.currency)}${
                           band.euro ? ` - ${band.euro}` : ""
                         }`}
                   </strong>
@@ -415,14 +419,12 @@ export function QuickBooking({
                       (n, c) =>
                         n +
                         (quantities[c.id] ?? 0) *
-                          (isFreeTour(currentTour)
-                            ? units.adult
-                            : c.priceCents),
+                          departurePrice(c.priceCents),
                       0,
                     )
-                  : adults * units.adult +
-                      children * units.child +
-                      infants * units.infant,
+                  : adults * departurePrice(units.adult) +
+                      children * departurePrice(units.child) +
+                      infants * departurePrice(units.infant),
                 currentTour.currency,
               )}
             </strong>

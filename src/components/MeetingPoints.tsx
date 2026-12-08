@@ -25,7 +25,7 @@ export function MeetingPoints({ points }: { points: MeetingPoint[] }) {
       <div className="card grid overflow-hidden md:grid-cols-[minmax(0,1fr)_300px]">
         <div className="min-h-80">
           <iframe
-            className="h-full min-h-80 w-full"
+            className="pointer-events-none h-full min-h-80 w-full md:pointer-events-auto"
             title={`Mappa ${current.label}`}
             src={current.mapEmbedUrl}
             loading="lazy"

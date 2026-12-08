@@ -145,7 +145,9 @@ export function updateReservationPricing(
   peers.forEach((item, index) => {
     if (item !== booking && !discounts) return;
     const oldTotal = item.totalCents;
-    if (discounts) item.discountCents = discounts[index];
+    if (item.coupon)
+      item.discountCents = Math.round(item.subtotalCents * item.coupon.percent / 100);
+    else if (discounts) item.discountCents = discounts[index];
     else if (changed && subtotalBefore)
       item.discountCents = Math.round(
         (item.subtotalCents * item.discountCents) / subtotalBefore,

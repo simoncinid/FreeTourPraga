@@ -17,6 +17,7 @@ const allowed = [
   "prezzi",
   "sconti",
   "last-minute",
+  "coupon",
   "affiliati",
   "partner-europa",
   "email",

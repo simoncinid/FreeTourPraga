@@ -15,6 +15,14 @@ import { minimumContributionNote } from "@/lib/tour-rules";
 import { formatMoney } from "@/lib/format";
 import { AFFILIATE_STORAGE_KEY } from "@/lib/platform/affiliates-wp";
 
+const couponStorageKey = "ftp-coupon";
+
+function storeCoupon(code: string) {
+  if (code) localStorage.setItem(couponStorageKey, code);
+  else localStorage.removeItem(couponStorageKey);
+  window.dispatchEvent(new Event("ftp-storage"));
+}
+
 export function ReservationFlow({ mode }: { mode: "cart" | "checkout" }) {
   const router = useRouter();
   const storedCart = useBrowserStorage("ftp-cart");
@@ -28,9 +36,11 @@ export function ReservationFlow({ mode }: { mode: "cart" | "checkout" }) {
   }, [storedCart]);
   const ready = useHydrated();
   const [error, setError] = useState("");
+  const [quoteError, setQuoteError] = useState<{ key: string; message: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [summaryOpen, setSummaryOpen] = useState(false);
   const affiliateCode = useBrowserStorage(AFFILIATE_STORAGE_KEY) || "";
+  const couponCode = useBrowserStorage(couponStorageKey) || undefined;
   const [quoteResult, setQuote] = useState<{
     key: string;
     discountRules: { minimumTours: number; multiTourPercent: number };
@@ -45,6 +55,7 @@ export function ReservationFlow({ mode }: { mode: "cart" | "checkout" }) {
       cancellationClause: string;
       bookingNote: string;
       lastMinuteApplied?: boolean;
+      coupon?: { code: string };
     }[];
   } | null>(null);
   const key = useRef("");
@@ -57,10 +68,12 @@ export function ReservationFlow({ mode }: { mode: "cart" | "checkout" }) {
     participants: i.participants,
     acceptedMinimumContributionCents: i.acceptedMinimumContributionCents,
   }));
-  const quoteKey = JSON.stringify({ items: payloadItems, affiliateCode });
+  const quoteKey = JSON.stringify({ items: payloadItems, affiliateCode, couponCode });
   const currentQuote = quoteResult?.key === quoteKey ? quoteResult : null;
   const quote = currentQuote?.items;
   const rules = currentQuote?.discountRules;
+  const appliedCoupon = quote?.find((item) => item.coupon)?.coupon;
+  const currentQuoteError = quoteError?.key === quoteKey ? quoteError.message : "";
   useEffect(() => {
     if (!JSON.parse(quoteKey).items.length) return;
     const abort = new AbortController();
@@ -75,10 +88,10 @@ export function ReservationFlow({ mode }: { mode: "cart" | "checkout" }) {
         if (!r.ok) throw Error(d.error);
         if (abort.signal.aborted) return;
         setQuote({ key: quoteKey, items: d.items, discountRules: d.discountRules });
-        setError("");
+        setQuoteError(null);
       })
       .catch((e) => {
-        if (e.name !== "AbortError") setError(e.message);
+        if (!abort.signal.aborted) setQuoteError({ key: quoteKey, message: e.message });
       });
     return () => abort.abort();
   }, [quoteKey]);
@@ -96,6 +109,7 @@ export function ReservationFlow({ mode }: { mode: "cart" | "checkout" }) {
         items: payloadItems,
         quotedPrices: quote.map(({ totalCents, currency }) => ({ totalCents, currency: currency ?? "EUR" })),
         affiliateCode,
+        couponCode,
         name: f.get("name"),
         email: f.get("email"),
         phone: String(f.get("phone")).replace(/[\s()-]/g, ""),
@@ -134,6 +148,7 @@ export function ReservationFlow({ mode }: { mode: "cart" | "checkout" }) {
         JSON.stringify({ proof: d.receiptProof }),
       );
       clearCart();
+      storeCoupon("");
       sessionStorage.removeItem("ftp-checkout-key");
       sessionStorage.removeItem("ftp-checkout-fingerprint");
       router.push(d.confirmationUrl);
@@ -161,6 +176,7 @@ export function ReservationFlow({ mode }: { mode: "cart" | "checkout" }) {
     quote?.reduce((s, i) => s + i.subtotalCents, 0) ??
     items.reduce((s, i) => s + cartItemTotal(i), 0);
   const discount = quote?.reduce((s, i) => s + i.discountCents, 0) || 0;
+  const discountLabel = appliedCoupon ? `Coupon ${appliedCoupon.code}` : `Sconto multi-tour ${rules?.multiTourPercent}%`;
   const showTotal = subtotal > 0 || quote?.some(({ lastMinuteApplied }) => lastMinuteApplied);
   const contributionAt = (item: CartItem, index: number) => quote ? quote[index]?.minimumContributionCents : item.acceptedMinimumContributionCents;
   return (
@@ -228,6 +244,35 @@ export function ReservationFlow({ mode }: { mode: "cart" | "checkout" }) {
               )}
             </article>
           ))}
+          {(subtotal > 0 || couponCode) && (
+            <form className="card grid gap-3 p-5" onSubmit={(event) => {
+              event.preventDefault();
+              const code = String(new FormData(event.currentTarget).get("coupon") ?? "").trim().toUpperCase();
+              if (!code) return;
+              setError("");
+              storeCoupon(code);
+            }}>
+              <h2 className="title-md">Coupon sconto</h2>
+              {couponCode ? (
+                <div className="flex flex-wrap items-center gap-3">
+                  <p>{appliedCoupon ? "Applicato" : "Codice inserito"} <strong>{couponCode}</strong></p>
+                  <button type="button" className="button-secondary" disabled={busy} onClick={() => { setError(""); storeCoupon(""); }}>
+                    Rimuovi coupon
+                  </button>
+                </div>
+              ) : (
+                <div className="flex flex-wrap items-end gap-3">
+                  <label>
+                    Codice coupon
+                    <input name="coupon" className="text-input" required minLength={3} maxLength={32}
+                      autoCapitalize="characters" autoComplete="off" />
+                  </label>
+                  <button type="submit" className="button-secondary" disabled={busy}>Applica coupon</button>
+                </div>
+              )}
+              {couponCode && currentQuoteError && <p role="alert" className="text-red-700">{currentQuoteError}</p>}
+            </form>
+          )}
           {mode === "checkout" && (
             <form
               id="reservation"
@@ -319,7 +364,7 @@ export function ReservationFlow({ mode }: { mode: "cart" | "checkout" }) {
                 </strong>
                 {discount > 0 && (
                   <span className="block text-sm text-success">
-                    Sconto multi-tour {rules?.multiTourPercent}% · −{formatMoney(discount, currency)}
+                    {discountLabel} · −{formatMoney(discount, currency)}
                   </span>
                 )}
               </span>
@@ -362,14 +407,14 @@ export function ReservationFlow({ mode }: { mode: "cart" | "checkout" }) {
                 );
               })}
             </ul>
-            {rules && rules.multiTourPercent > 0 && subtotal > 0 && (
+            {!appliedCoupon && rules && rules.multiTourPercent > 0 && subtotal > 0 && (
               <p className="text-sm">
                 Sconto del {rules.multiTourPercent}% per chi partecipa ad almeno {rules.minimumTours} tour a pagamento diversi.
               </p>
             )}
             {discount > 0 && (
               <p className="flex justify-between text-success">
-                <span>Sconto multi-tour {rules?.multiTourPercent}%</span>
+                <span>{discountLabel}</span>
                 <strong>−{formatMoney(discount, currency)}</strong>
               </p>
             )}
@@ -378,9 +423,9 @@ export function ReservationFlow({ mode }: { mode: "cart" | "checkout" }) {
               <strong>{formatMoney(subtotal - discount, currency)}</strong>
             </div>}
           </div>
-          {error && (
+          {(error || (!couponCode && currentQuoteError)) && (
             <p role="alert" className="text-red-700">
-              {error}
+              {error || currentQuoteError}
             </p>
           )}
           {mode === "cart" ? (

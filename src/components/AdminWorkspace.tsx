@@ -1,4 +1,5 @@
 "use client";
+import { CouponsSection } from "./CouponsSection";
 import { platformJsonHeaders, readPlatformJson } from "@/lib/platform-json";
 import { AdminOverview } from "./AdminOverview";
 import { InquiriesManager } from "./InquiriesManager";
@@ -32,6 +33,7 @@ import {
   CalendarDays,
   Map as MapIcon,
   Ticket,
+  TicketPercent,
   Users,
   Mail,
   Settings2,
@@ -55,6 +57,7 @@ import {
 import type {
   Affiliate,
   CatalogTour,
+  Coupon,
   LastMinuteRule,
   PlatformState,
   Reservation,
@@ -125,6 +128,7 @@ const ContentWorkspace = dynamic(
 );
 
 type Data = Omit<PlatformState, "orders" | "rateLimits" | "events"> & {
+  couponUses?: Record<string, number>;
   role: string;
   siteContent: SiteContent;
   integrations: Record<string, boolean>;
@@ -132,6 +136,7 @@ type Data = Omit<PlatformState, "orders" | "rateLimits" | "events"> & {
 const navigation = [
   ["", "Panoramica", LayoutDashboard],
   ["prenotazioni", "Prenotazioni", Ticket],
+  ["coupon", "Coupon sconto", TicketPercent],
   ["tour", "Tour e orari", MapIcon],
   ["calendario", "Calendario", CalendarDays],
   ["utenti", "Account staff", UserCog],
@@ -647,6 +652,7 @@ export function AdminWorkspace() {
       : raw;
   const detail = path[2];
   const searchParams = useSearchParams();
+  const [couponEditor, setCouponEditor] = useState<Coupon | "new" | null>(null);
   const [data, setData] = useState<Data | null>(null),
     [message, setMessage] = useState(""),
     [staffUsers, setStaffUsers] = useState<StaffPublic[] | null>(null),
@@ -900,7 +906,7 @@ export function AdminWorkspace() {
       (!statusFilter || (statusFilter === "active" ? b.status !== "cancelled" : bookingState(b.status) === statusFilter)) &&
       paymentMatches &&
       (!affiliateFilter || b.affiliateCode === affiliateFilter) &&
-      (!search || [b.name, b.pnr, b.email, b.phone, b.source, b.affiliateCode]
+      (!search || [b.name, b.pnr, b.email, b.phone, b.source, b.affiliateCode, b.coupon?.code]
         .join(" ").toLowerCase().includes(search.toLowerCase()));
   }) : [];
   const bookingsSorted = filtered.sort((a, b) => {
@@ -1276,6 +1282,7 @@ export function AdminWorkspace() {
                     key={slug}
                     href={navHref(slug)}
                     className={navActive(slug, section, detail) ? "active" : ""}
+                    aria-current={navActive(slug, section, detail) ? "page" : undefined}
                     onClick={() => setMobileMenuOpen(false)}
                   >
                     <Icon size={18} />
@@ -1318,6 +1325,7 @@ export function AdminWorkspace() {
               key={slug}
               href={navHref(slug)}
               className={navActive(slug, section, detail) ? "active" : ""}
+              aria-current={navActive(slug, section, detail) ? "page" : undefined}
             >
               <Icon size={18} />
               {label}
@@ -1347,7 +1355,7 @@ export function AdminWorkspace() {
         </div>
       </aside>
       <div
-        className={`admin-main min-w-0${["", "prenotazioni", "tour", "calendario", "affiliati", "contenuti", "pre-tour", "richieste", "partner-europa", "utenti", "supporto"].includes(section) ? " admin-compact" : ""}${section === "" ? " admin-overview-page" : ""}${section === "calendario" ? " admin-calendar-page" : ""}${section === "affiliati" ? " admin-affiliates-page" : ""}${section === "prenotazioni" && !detail ? " admin-bookings-page" : ""}${section === "tour" && !detail ? " admin-tours-page" : ""}${section === "contenuti" && detail === "articoli" ? " admin-articles-page" : section === "contenuti" ? " admin-contents-page" : ""}${section === "partner-europa" ? " admin-partners-page" : ""}${section === "pre-tour" ? " admin-email-page" : ""}${section === "richieste" ? " admin-inquiries-page" : ""}${section === "last-minute" ? " admin-last-minute-page" : ""}${section === "impostazioni" ? " admin-settings-page" : ""}${section === "utenti" ? " admin-staff-page" : ""}${section === "supporto" ? " admin-support-page" : ""}`}
+        className={`admin-main min-w-0${["", "prenotazioni", "coupon", "tour", "calendario", "affiliati", "contenuti", "pre-tour", "richieste", "partner-europa", "utenti", "supporto"].includes(section) ? " admin-compact" : ""}${section === "" ? " admin-overview-page" : ""}${section === "calendario" ? " admin-calendar-page" : ""}${section === "affiliati" ? " admin-affiliates-page" : ""}${section === "prenotazioni" && !detail ? " admin-bookings-page" : ""}${section === "tour" && !detail ? " admin-tours-page" : ""}${section === "contenuti" && detail === "articoli" ? " admin-articles-page" : section === "contenuti" ? " admin-contents-page" : ""}${section === "partner-europa" ? " admin-partners-page" : ""}${section === "pre-tour" ? " admin-email-page" : ""}${section === "richieste" ? " admin-inquiries-page" : ""}${section === "last-minute" ? " admin-last-minute-page" : ""}${section === "coupon" ? " admin-coupons-page" : ""}${section === "impostazioni" ? " admin-settings-page" : ""}${section === "utenti" ? " admin-staff-page" : ""}${section === "supporto" ? " admin-support-page" : ""}`}
       >
         <header
           className={`mb-7 flex items-center justify-between gap-4${adminMobile ? " admin-header-mobile" : " flex-wrap"}${section === "" ? " admin-header-overview" : ""}`}
@@ -1517,6 +1525,12 @@ export function AdminWorkspace() {
               >
                 <Plus size={16} />
                 Crea un tour
+              </button>
+            )}
+            {section === "coupon" && (
+              <button type="button" className="button-primary inline-flex items-center gap-2 whitespace-nowrap"
+                aria-label="Nuovo coupon" disabled={busy} onClick={() => setCouponEditor("new")}>
+                <Plus size={16} aria-hidden /> {adminMobile ? "Nuovo" : "Nuovo coupon"}
               </button>
             )}
             {section === "calendario" && adminMobile && (
@@ -1796,7 +1810,7 @@ export function AdminWorkspace() {
                     ].sort((a, b) => a.localeCompare(b, "it"))}
                     busy={busy}
                     save={async (t) => {
-                      const result = await mutate("tour", t, "PUT");
+                      const result = await mutate("tour", { ...t, slots: undefined }, "PUT");
                       if (
                         result &&
                         !data.tours.some((existing) => existing.id === t.id)
@@ -1884,6 +1898,17 @@ export function AdminWorkspace() {
                   busy={busy}
                   save={(rule, editing) => mutate("last-minute", rule, editing ? "PATCH" : "PUT")}
                   remove={(id) => mutate("last-minute", { id }, "DELETE")}
+                />
+              )}
+              {section === "coupon" && (
+                <CouponsSection
+                  editor={couponEditor}
+                  onEditorChange={setCouponEditor}
+                  coupons={data.coupons ?? []}
+                  uses={data.couponUses ?? {}}
+                  busy={busy}
+                  save={(coupon, editing) => mutate("coupons", coupon, editing ? "PATCH" : "PUT")}
+                  remove={(id) => mutate("coupons", { id }, "DELETE")}
                 />
               )}
               {section === "affiliati" && (
@@ -2666,6 +2691,7 @@ function BookingDetail({
           {b.minimumContributionCents ? <p>{minimumContributionNote(b.minimumContributionCents)}</p> : null}
           <dl className="booking-price-breakdown">
             <div><dt>Costo</dt><dd>{formatMoney(b.subtotalCents, b.currency)}</dd></div>
+            {b.coupon && <div><dt>Coupon</dt><dd>{b.coupon.code} · −{b.coupon.percent}%</dd></div>}
             {b.discountCents > 0 && <div><dt>Costo con sconto (−{formatMoney(b.discountCents, b.currency)})</dt><dd>{formatMoney(b.subtotalCents - b.discountCents, b.currency)}</dd></div>}
             {b.manualTotalCents !== undefined && <div><dt>Prezzo concordato</dt><dd>{formatMoney(b.manualTotalCents, b.currency)}</dd></div>}
             <div><dt>Totale da pagare</dt><dd>{formatMoney(b.totalCents, b.currency)}</dd></div>

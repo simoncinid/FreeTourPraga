@@ -7,6 +7,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type CSSProperties,
   type ReactNode,
 } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
@@ -46,13 +47,14 @@ export function CardCarousel({
   limitToDotRowMobile?: boolean;
   /** Nasconde le frecce (restano i pallini). */
   hideNav?: boolean;
-  /** Mobile: slide non a tutta larghezza + leggero nudge per suggerire lo scroll. */
+  /** Mobile: lascia intravedere la scheda successiva. */
   peekMobile?: boolean;
   /** DV: se false le card restano alte quanto il contenuto (niente spazio bianco). */
   equalHeight?: boolean;
 }) {
   const root = useRef<HTMLDivElement>(null);
-  const track = useRef<HTMLDivElement>(null);
+  const swipeStart = useRef<{ x: number; y: number } | null>(null);
+  const swiped = useRef(false);
   const resumeTimer = useRef<number | null>(null);
   const allChildren = Children.toArray(children);
   const [desktop, setDesktop] = useState(false);
@@ -102,7 +104,6 @@ export function CardCarousel({
     const update = () => {
       setDesktop(query.matches);
       setPage(0);
-      track.current?.scrollTo({ left: 0 });
     };
     update();
     query.addEventListener("change", update);
@@ -136,50 +137,8 @@ export function CardCarousel({
     };
   }, [limitToDotRowMobile]);
 
-  useEffect(() => {
-    if (page > pages - 1) {
-      track.current?.scrollTo({ left: 0 });
-    }
-  }, [page, pages]);
-
-  // MV peek: breve spostamento a sx per mostrare che si può scrollare a dx.
-  useEffect(() => {
-    if (!peekMobile || desktop) return;
-    const el = track.current;
-    if (!el) return;
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-
-    let backTimer = 0;
-    const startTimer = window.setTimeout(() => {
-      el.scrollTo({ left: 22, behavior: "smooth" });
-      backTimer = window.setTimeout(() => {
-        el.scrollTo({ left: 0, behavior: "smooth" });
-      }, 520);
-    }, 700);
-
-    return () => {
-      window.clearTimeout(startTimer);
-      window.clearTimeout(backTimer);
-    };
-  }, [peekMobile, desktop, visibleChildren.length]);
-
   function go(next: number) {
-    const target = (next + pages) % pages;
-    setPage(target);
-    if (desktop) return;
-
-    const el = track.current;
-    if (!el) return;
-    const instant = window.matchMedia(
-      "(prefers-reduced-motion: reduce)",
-    ).matches;
-    el.scrollTo({
-      left:
-        pages > 1
-          ? ((el.scrollWidth - el.clientWidth) * target) / (pages - 1)
-          : 0,
-      behavior: instant ? "instant" : "smooth",
-    });
+    setPage((next + pages) % pages);
   }
 
   useEffect(() => {
@@ -193,21 +152,9 @@ export function CardCarousel({
     ) {
       return;
     }
-    const id = window.setInterval(() => {
-      const next = (activePage + 1) % pages;
-      setPage(next);
-      if (desktop) return;
-      const el = track.current;
-      if (!el) return;
-      const span = el.scrollWidth - el.clientWidth;
-      if (span <= 0) return;
-      el.scrollTo({
-        left: (span * next) / (pages - 1),
-        behavior: "smooth",
-      });
-    }, rotateMs);
-    return () => window.clearInterval(id);
-  }, [paused, hovered, pages, autoPlay, rotateMs, activePage, desktop]);
+    const id = window.setTimeout(() => setPage((activePage + 1) % pages), rotateMs);
+    return () => window.clearTimeout(id);
+  }, [paused, hovered, pages, autoPlay, rotateMs, activePage]);
 
   if (!allChildren.length) return null;
 
@@ -235,8 +182,12 @@ export function CardCarousel({
       role="region"
       aria-roledescription="carosello"
       aria-label={label}
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
+      onPointerEnter={(event) => {
+        if (event.pointerType === "mouse") setHovered(true);
+      }}
+      onPointerLeave={(event) => {
+        if (event.pointerType === "mouse") setHovered(false);
+      }}
     >
       <div className="card-carousel-stage">
         {pages > 1 && !hideNav && (
@@ -252,52 +203,44 @@ export function CardCarousel({
             <ChevronLeft size={20} aria-hidden />
           </button>
         )}
-        {desktop ? (
-          <div className="card-carousel-viewport">
-            <div
-              className="card-carousel-track card-carousel-track-desktop"
-              style={{
-                transform: `translate3d(-${activePage * 100}%, 0, 0)`,
-              }}
-            >
-              {pageGroups.map((group, pageIndex) => (
-                <div key={pageIndex} className="card-carousel-page">
-                  {group.map((child, index) =>
-                    renderSlide(
-                      child,
-                      pageIndex * perPage + index,
-                      visibleChildren.length,
-                    ),
-                  )}
-                </div>
-              ))}
-            </div>
-          </div>
-        ) : (
+        <div
+          className="card-carousel-viewport"
+          onPointerDown={(event) => {
+            swiped.current = false;
+            if (desktop || pages < 2 || event.pointerType !== "touch") return;
+            swipeStart.current = { x: event.clientX, y: event.clientY };
+            pauseForInteraction();
+          }}
+          onPointerCancel={() => { swipeStart.current = null; }}
+          onPointerUp={(event) => {
+            const start = swipeStart.current;
+            swipeStart.current = null;
+            if (!start) return;
+            const dx = event.clientX - start.x;
+            const dy = event.clientY - start.y;
+            if (Math.abs(dx) < 40 || Math.abs(dx) <= Math.abs(dy)) return;
+            swiped.current = true;
+            go(activePage + (dx < 0 ? 1 : -1));
+          }}
+          onClickCapture={(event) => {
+            if (!swiped.current || !event.detail) return;
+            event.preventDefault();
+            event.stopPropagation();
+          }}
+        >
           <div
-            ref={track}
             className="card-carousel-track"
-            onScroll={() => {
-              const el = track.current;
-              if (!el) return;
-              setPage(
-                el.scrollWidth > el.clientWidth
-                  ? Math.round(
-                      (el.scrollLeft / (el.scrollWidth - el.clientWidth)) *
-                        (pages - 1),
-                    )
-                  : 0,
-              );
-            }}
-            onPointerDown={pauseForInteraction}
-            onTouchStart={pauseForInteraction}
-            onTouchMove={pauseForInteraction}
+            style={{ "--carousel-page": activePage } as CSSProperties}
           >
-            {visibleChildren.map((child, index) =>
-              renderSlide(child, index, visibleChildren.length),
-            )}
+            {pageGroups.map((group, pageIndex) => (
+              <div key={pageIndex} className="card-carousel-page" inert={pageIndex !== activePage}>
+                {group.map((child, index) =>
+                  renderSlide(child, pageIndex * perPage + index, visibleChildren.length),
+                )}
+              </div>
+            ))}
           </div>
-        )}
+        </div>
         {pages > 1 && !hideNav && (
           <button
             type="button"

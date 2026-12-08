@@ -3,6 +3,7 @@ import { paymentMethodsFor } from "../tour-payments";
 import { tourHeadlinePrice } from "../participant-pricing";
 import { annualClosureHitsDate, matchesOneOffClosure } from "./annual-closures";
 import { applyCalendarRule, orderedCalendarRules } from "./calendar-rules";
+import { bestLastMinuteRule, getLastMinuteRules, lastMinutePeriodState, lastMinuteTourIssue, seasonalDiscountPercent } from "./last-minute";
 import type { CatalogTour, PlatformState } from "./model";
 import { pragueInstant, pragueLocal, weekdays } from "./time";
 
@@ -161,11 +162,13 @@ export function generateScheduledSlots(
   tour.slots.sort((a, b) => a.startsAt.localeCompare(b.startsAt));
 }
 export function publicTour(state: PlatformState, tour: CatalogTour) {
+  const now = Date.now();
+  const today = pragueLocal(new Date(now).toISOString()).slice(0, 10);
   // The persisted flag can predate the opening of dates in the admin calendar.
   // Reconcile at the public boundary too, so catalog reads cannot hide valid dates.
   reconcileFreeCastleAvailability(
     tour,
-    pragueLocal(new Date().toISOString()).slice(0, 10),
+    today,
   );
   const price = tourHeadlinePrice(tour);
   const visible = { ...tour };
@@ -176,7 +179,20 @@ export function publicTour(state: PlatformState, tour: CatalogTour) {
   delete visible.calendarRules;
   delete visible.annualClosures;
   delete visible.bookingCode;
-  const future = futureSlots(tour, Date.now() + bookingLeadMs(tour));
+  const future = futureSlots(tour, now + bookingLeadMs(tour));
+  const promotionRules = lastMinuteTourIssue(tour) ? [] : getLastMinuteRules(state).filter((rule) =>
+    lastMinutePeriodState(rule, today) === "active" && (!rule.tourIds.length || rule.tourIds.includes(tour.id)),
+  );
+  let lastMinuteOffer: CatalogTour["lastMinuteOffer"];
+  const slots = tour.operationalReviewRequired ? [] : future.map(({ calendarBase, ...slot }) => {
+    if (!promotionRules.length || slot.reserved >= slot.capacity) return slot;
+    const departureDate = pragueLocal(slot.startsAt).slice(0, 10);
+    const rule = bestLastMinuteRule(promotionRules, tour, today, departureDate, Date.parse(slot.startsAt) - now);
+    if (!rule || rule.percent < seasonalDiscountPercent(tour, departureDate)) return slot;
+    if (!lastMinuteOffer || slot.startsAt < lastMinuteOffer.startsAt)
+      lastMinuteOffer = { startsAt: slot.startsAt, percent: rule.percent };
+    return { ...slot, lastMinutePercent: rule.percent };
+  });
   return {
     ...visible,
     paymentMethods: paymentMethodsFor(tour),
@@ -192,9 +208,8 @@ export function publicTour(state: PlatformState, tour: CatalogTour) {
     lateRefundPercent:
       tour.lateRefundPercent ?? state.settings.lateRefundPercent,
     cancellationClause: resolveCancellationClause(tour, state.settings),
-    slots: tour.operationalReviewRequired
-      ? []
-      : future.map(({ calendarBase, ...slot }) => slot),
+    lastMinuteOffer,
+    slots,
   };
 }
 

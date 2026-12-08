@@ -17,6 +17,12 @@ function adults(tourSlug: string, quantity: number, unitPriceCents = 1000) {
 
 const rules = { minimumTours: 2, multiTourPercent: 10 };
 
+test("a last-minute price does not count towards the package or receive its discount", () => {
+  const lastMinute = { ...adults("A", 2, 800), lastMinuteApplied: true };
+  assert.deepEqual(multiTourDiscounts([lastMinute, adults("B", 2)], rules), [0, 0]);
+  assert.deepEqual(multiTourDiscounts([lastMinute, adults("B", 2), adults("C", 2)], rules), [0, 200, 200]);
+});
+
 test("2+1 gives the discount to one adult per tour, and 3+1+2 shares two adult places", () => {
   assert.deepEqual(
     multiTourDiscounts([adults("A", 2), adults("B", 1)], rules),

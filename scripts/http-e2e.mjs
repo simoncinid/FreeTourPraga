@@ -777,6 +777,37 @@ assert.equal((await fetch(base + imageImport.url)).headers.get("content-type"), 
 if (process.env.HTTP_TEST_PRODUCTION !== "1")
   await rm(`.data/media/${imageImport.url.split("/").pop()}`);
 
+// Long weekly schedules are saved as rules. Manual departures remain in the calendar.
+const longScheduleId = "qa-long-weekly-schedule";
+const extra = { ...departure, id: "extra:qa-long-weekly-schedule", tourId: longScheduleId };
+const longSchedule = await call("/api/platform/admin/tour", {
+  ...manageTour,
+  id: longScheduleId,
+  slug: longScheduleId,
+  canonicalPath: undefined,
+  published: false,
+  calendarRules: [],
+  closures: [],
+  annualClosures: [],
+  weeklySchedules: [{
+    from: new Date().toISOString().slice(0, 10),
+    to: new Date(Date.now() + 16 * 365 * 86400000).toISOString().slice(0, 10),
+    weekdays: [0, 1, 2, 3, 4, 5, 6],
+    times: ["10:00"],
+    capacity: 14,
+  }],
+  slots: [extra],
+}, "PUT");
+assert.ok(longSchedule.slots.length > 5000);
+const savedLongSchedule = await call("/api/platform/admin/tour", {
+  ...longSchedule,
+  weeklySchedules: [{ ...longSchedule.weeklySchedules[0], capacity: 25 }],
+  slots: undefined,
+}, "PUT");
+assert.equal(savedLongSchedule.slots.length, longSchedule.slots.length);
+assert.ok(savedLongSchedule.slots.some((slot) => slot.id === extra.id && slot.capacity === extra.capacity));
+assert.ok(savedLongSchedule.slots.some((slot) => slot.id.startsWith("schedule:") && slot.capacity === 25));
+
 console.log(
   "PASS E2E: anonymous checkout, read-only receipt, no customer account, scoped booking self-service, staff operations, configurable pricing/policy/ages, affiliate/QR, calendar, commissions, CMS globals/home/FAQ/gallery/SEO, image upload, CSV. No external delivery performed.",
 );

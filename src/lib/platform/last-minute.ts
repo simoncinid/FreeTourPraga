@@ -2,6 +2,13 @@ import { bookingLeadMs, isFreeTour } from "../tour-rules";
 import { pragueInstant } from "./time";
 import type { CatalogTour, LastMinuteRule, PlatformState } from "./model";
 
+export function seasonalDiscountPercent(tour: CatalogTour, date: string) {
+  return (tour.seasonalOffers ?? []).reduce(
+    (best, offer) => date >= offer.from && date <= offer.to ? Math.max(best, offer.percent) : best,
+    0,
+  );
+}
+
 export function getLastMinuteRules({ settings, lastMinuteRules }: Pick<PlatformState, "settings" | "lastMinuteRules">): LastMinuteRule[] {
   if (lastMinuteRules) return lastMinuteRules;
   if (

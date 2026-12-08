@@ -365,7 +365,7 @@ export function SiteContentEditor({
                   }
                 />
                 <label>
-                  Intervallo cambio categorie (secondi)
+                  Intervallo scorrimento schede tour (secondi)
                   <input
                     className="text-input"
                     type="number"

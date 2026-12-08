@@ -16,6 +16,7 @@ type DiscountItem = {
   unitChildCents?: number;
   unitInfantCents?: number;
   discountEligible?: boolean;
+  lastMinuteApplied?: boolean;
 };
 
 function categoryKey(line: PriceLine) {
@@ -47,7 +48,7 @@ export function multiTourDiscounts(
     Map<string, (PriceLine & { index: number })[]>
   >();
   items.forEach((item, index) => {
-    if (item.discountEligible === false || item.subtotalCents <= 0) return;
+    if (item.lastMinuteApplied || item.discountEligible === false || item.subtotalCents <= 0) return;
     const lines = item.categorySnapshot ?? [
       {
         id: "adults",
