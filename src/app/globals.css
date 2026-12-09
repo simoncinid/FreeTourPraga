@@ -2599,26 +2599,20 @@ button.button-danger,
   border-color: rgb(var(--primary));
   cursor: pointer;
 }
-.slot-date-day.is-discounted {
-  background: var(--primary-soft);
-  border-color: rgb(var(--primary) / 35%);
-  color: rgb(var(--primary));
-}
 .slot-date-day.is-discounted::after {
-  content: "";
-  position: absolute;
-  bottom: 4px;
-  left: 50%;
-  width: 4px;
-  height: 4px;
-  border-radius: 50%;
-  background: currentColor;
-  transform: translateX(-50%);
+  content: "%";
+  margin-left: 2px;
+  color: rgb(var(--primary));
+  font-size: 10px;
+  font-weight: 800;
 }
 .slot-date-day.is-selected {
   background: rgb(var(--primary));
   color: var(--on-primary);
   border-color: rgb(var(--primary));
+}
+.slot-date-day.is-selected.is-discounted::after {
+  color: var(--on-primary);
 }
 .slot-date-legend {
   display: flex;
@@ -2630,11 +2624,10 @@ button.button-danger,
   font-weight: 600;
 }
 .slot-date-legend span {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: rgb(var(--primary));
+  color: rgb(var(--primary));
+  font-weight: 800;
 }
+.slot-date-legend span::before { content: "%"; }
 .slot-date-empty {
   margin: 8px 0 0;
   font-size: 13px;

@@ -5,7 +5,7 @@ import Link from "next/link";
 import { Menu } from "lucide-react";
 import { CartBadge } from "@/components/CartBadge";
 import { NavHoverMenu } from "@/components/NavHoverMenu";
-import { navigationTours, publicSiteContent } from "@/lib/platform/public";
+import { navigationTours, publicGuideCards, publicSiteContent } from "@/lib/platform/public";
 
 export async function Header() {
   const [c, tours] = await Promise.all([
@@ -28,9 +28,10 @@ export async function Header() {
       }
       const parentHref = canonicalPath(item.href);
       const useful = parentHref === "/informazioni-utili";
-      const children = useful
-        ? item.children.filter((child) => canonicalPath(child.href) !== parentHref)
-        : item.children;
+      const guides = publicGuideCards(c.gallery, "useful");
+      const children = useful && guides.length
+        ? guides.map(({ title, href }) => ({ label: title, href }))
+        : item.children.filter((child) => !useful || canonicalPath(child.href) !== parentHref);
       const showParentInSubmenu = (!useful || mobile) && !children.some(
         (child) => canonicalPath(child.href) === parentHref,
       );

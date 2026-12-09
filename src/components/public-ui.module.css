@@ -364,10 +364,9 @@
   width: 76px;
   aspect-ratio: 1;
   padding: 7px;
-  border: 4px double #a42b0c;
   border-radius: 50%;
-  background: #fff3ea;
-  color: #a42b0c;
+  background: rgb(var(--primary));
+  color: #fff;
   font-size: 11px;
   font-weight: 800;
   line-height: 1.15;
@@ -385,7 +384,7 @@
   width: fit-content;
   border-radius: 999px;
   padding: 5px 10px;
-  background: #a42b0c;
+  background: rgb(var(--primary));
   color: #fff;
   font-size: 0.8125rem;
   font-weight: 800;
