@@ -2574,6 +2574,7 @@ button.button-danger,
   padding: 4px 0 6px;
 }
 .slot-date-day {
+  position: relative;
   min-height: 36px;
   border: 1px solid transparent;
   border-radius: 10px;
@@ -2597,6 +2598,42 @@ button.button-danger,
   color: var(--on-primary);
   border-color: rgb(var(--primary));
   cursor: pointer;
+}
+.slot-date-day.is-discounted {
+  background: var(--primary-soft);
+  border-color: rgb(var(--primary) / 35%);
+  color: rgb(var(--primary));
+}
+.slot-date-day.is-discounted::after {
+  content: "";
+  position: absolute;
+  bottom: 4px;
+  left: 50%;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: currentColor;
+  transform: translateX(-50%);
+}
+.slot-date-day.is-selected {
+  background: rgb(var(--primary));
+  color: var(--on-primary);
+  border-color: rgb(var(--primary));
+}
+.slot-date-legend {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 10px 0 0;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+.slot-date-legend span {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: rgb(var(--primary));
 }
 .slot-date-empty {
   margin: 8px 0 0;

@@ -51,6 +51,7 @@ function formatMonth(value: string) {
 
 export function SlotDatePicker({
   days,
+  discountedDays = [],
   value,
   onChange,
   required = true,
@@ -58,6 +59,7 @@ export function SlotDatePicker({
   triggerClassName = "slot-date-trigger text-input",
 }: {
   days: string[];
+  discountedDays?: { date: string; name: string; percent: number }[];
   value: string;
   onChange: (day: string) => void;
   required?: boolean;
@@ -69,6 +71,7 @@ export function SlotDatePicker({
   const triggerRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const available = useMemo(() => [...days].sort(), [days]);
+  const discountedSet = useMemo(() => new Set(discountedDays.map((offer) => offer.date)), [discountedDays]);
   const availableSet = useMemo(() => new Set(available), [available]);
   const months = useMemo(
     () => [...new Set(available.map(monthKey))],
@@ -221,20 +224,15 @@ export function SlotDatePicker({
                 const date = `${month}-${String(index + 1).padStart(2, "0")}`;
                 const enabled = availableSet.has(date);
                 const selected = value === date;
+                const discounted = enabled && discountedSet.has(date);
                 return (
                   <button
                     key={date}
                     type="button"
                     disabled={!enabled}
                     aria-pressed={selected}
-                    aria-label={formatDay(date)}
-                    className={
-                      selected
-                        ? "slot-date-day is-selected"
-                        : enabled
-                          ? "slot-date-day is-available"
-                          : "slot-date-day"
-                    }
+                    aria-label={`${formatDay(date)}${discounted ? ", sconto disponibile" : ""}`}
+                    className={`slot-date-day${enabled ? " is-available" : ""}${discounted ? " is-discounted" : ""}${selected ? " is-selected" : ""}`}
                     onClick={() => {
                       onChange(date);
                       setOpen(false);
@@ -246,6 +244,9 @@ export function SlotDatePicker({
               })}
             </div>
 
+            {[...new Set(discountedDays.filter((offer) => monthKey(offer.date) === month && availableSet.has(offer.date)).map((offer) => `${offer.name} −${offer.percent}%`))].map((offer) => (
+              <p key={offer} className="slot-date-legend"><span aria-hidden="true" /> {offer}</p>
+            ))}
             {months.length === 0 && (
               <p className="slot-date-empty">Nessuna data disponibile.</p>
             )}

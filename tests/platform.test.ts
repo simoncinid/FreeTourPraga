@@ -248,7 +248,7 @@ test("last-minute discount applies inside the commercial window", async () => {
   const listed = publicTour(s, s.tours[0]);
   const slot = listed.slots.find(({ id }) => id === "old-town-4")!;
   assert.equal(slot.lastMinutePercent, 20);
-  assert.deepEqual(listed.lastMinuteOffer, { startsAt: slot.startsAt, percent: 20 });
+  assert.deepEqual(listed.lastMinuteOffer, { startsAt: slot.startsAt, percent: 20, name: s.settings.lastMinuteName || "Tariffa last-minute" });
   const soldOut = { ...s.tours[0], slots: [{ ...slot, lastMinutePercent: undefined, reserved: slot.capacity }] };
   assert.equal(publicTour(s, soldOut).lastMinuteOffer, undefined);
   const regular = input("castle-1", "castello-praga-mala-strana");

@@ -271,6 +271,7 @@ export function QuickBooking({
               Data del tour
               <SlotDatePicker
                 days={days}
+                discountedDays={slots.filter((slot) => slot.lastMinutePercent).map((slot) => ({ date: dayKey(slot.startsAt), name: slot.lastMinuteName || "Last minute", percent: slot.lastMinutePercent! }))}
                 value={day}
                 onChange={(next) => {
                   setDay(next);
@@ -300,7 +301,7 @@ export function QuickBooking({
                           hour: "2-digit",
                           minute: "2-digit",
                         },
-                      ) + (slot.lastMinutePercent ? ` · Last minute −${slot.lastMinutePercent}%` : ""),
+                      ) + (slot.lastMinutePercent ? ` · ${slot.lastMinuteName || "Last minute"} −${slot.lastMinutePercent}%` : ""),
                     })),
                 ]}
               />

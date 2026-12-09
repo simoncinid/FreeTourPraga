@@ -190,8 +190,8 @@ export function publicTour(state: PlatformState, tour: CatalogTour) {
     const rule = bestLastMinuteRule(promotionRules, tour, today, departureDate, Date.parse(slot.startsAt) - now);
     if (!rule || rule.percent < seasonalDiscountPercent(tour, departureDate)) return slot;
     if (!lastMinuteOffer || slot.startsAt < lastMinuteOffer.startsAt)
-      lastMinuteOffer = { startsAt: slot.startsAt, percent: rule.percent };
-    return { ...slot, lastMinutePercent: rule.percent };
+      lastMinuteOffer = { startsAt: slot.startsAt, percent: rule.percent, name: rule.name };
+    return { ...slot, lastMinutePercent: rule.percent, lastMinuteName: rule.name };
   });
   return {
     ...visible,

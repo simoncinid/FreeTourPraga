@@ -93,7 +93,7 @@ export default async function HomePage() {
             <Link href={tourPath(featured.tour)} className={styles.lastMinuteInner}>
               <Zap size={18} aria-hidden />
               <span>
-                <strong>Last minute −{featured.percent}%</strong>{" · "}{featured.tour.title}
+                <strong>{featured.name} −{featured.percent}%</strong>{" · "}{featured.tour.title}
                 {" · "}<time dateTime={featured.startsAt}>
                   {new Date(featured.startsAt).toLocaleString("it-IT", {
                     timeZone: "Europe/Prague",

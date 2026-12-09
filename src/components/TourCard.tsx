@@ -73,7 +73,7 @@ export function TourCard({ tour, title, editable = false, loadAvailability = fal
           />
           {price.isFree && <span className={`${styles.freeTourStamp} ${styles.cardFreeTourStamp}`}>Offerta libera</span>}
           {tour.lastMinuteOffer && (
-            <span className={`${styles.lastMinuteBadge} ${styles.cardLastMinuteBadge}`}>Last minute −{tour.lastMinuteOffer.percent}%</span>
+            <span className={`${styles.lastMinuteBadge} ${styles.cardLastMinuteBadge}`}>{tour.lastMinuteOffer.name} −{tour.lastMinuteOffer.percent}%</span>
           )}
         </Link>
         {onRemovePhoto && <button type="button" className="tour-photo-remove" aria-label="Rimuovi copertina" onClick={onRemovePhoto}><X size={15} /></button>}

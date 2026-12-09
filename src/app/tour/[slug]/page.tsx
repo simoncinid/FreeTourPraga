@@ -206,7 +206,7 @@ export default async function TourDetailPage({ params, searchParams }: Props) {
               </div>
               {tour.lastMinuteOffer && (
                 <p className={ui.detailLastMinute}>
-                  <strong className={ui.lastMinuteBadge}>Last minute −{tour.lastMinuteOffer.percent}%</strong>
+                  <strong className={ui.lastMinuteBadge}>{tour.lastMinuteOffer.name} −{tour.lastMinuteOffer.percent}%</strong>
                   <time dateTime={tour.lastMinuteOffer.startsAt}>
                     {new Date(tour.lastMinuteOffer.startsAt).toLocaleString("it-IT", {
                       timeZone: "Europe/Prague",

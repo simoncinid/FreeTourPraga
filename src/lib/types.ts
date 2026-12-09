@@ -243,7 +243,7 @@ export type Tour = {
   inclusions: string[];
   exclusions?: string[];
   safetyNotes: string[];
-  lastMinuteOffer?: { startsAt: string; percent: number };
+  lastMinuteOffer?: { startsAt: string; percent: number; name: string };
   slots: TourSlot[];
 };
 
@@ -255,6 +255,7 @@ export type TourSlot = {
   capacity: number;
   reserved: number;
   lastMinutePercent?: number;
+  lastMinuteName?: string;
   closed?: boolean;
   removed?: boolean;
   calendarBase?: { capacity: number; closed?: boolean };
