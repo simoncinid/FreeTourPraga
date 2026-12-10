@@ -2599,21 +2599,20 @@ button.button-danger,
   border-color: rgb(var(--primary));
   cursor: pointer;
 }
-.slot-date-day.is-discounted::after {
-  content: "%";
-  margin-left: 2px;
+.slot-date-day.is-discounted {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  line-height: 1.1;
+}
+.slot-date-discount {
   color: rgb(var(--primary));
-  font-size: 10px;
+  font-size: 9px;
   font-weight: 800;
+  white-space: nowrap;
 }
-.slot-date-day.is-selected {
-  background: rgb(var(--primary));
-  color: var(--on-primary);
-  border-color: rgb(var(--primary));
-}
-.slot-date-day.is-selected.is-discounted::after {
-  color: var(--on-primary);
-}
+.slot-date-day.is-selected .slot-date-discount { color: var(--on-primary); }
 .slot-date-legend {
   display: flex;
   align-items: center;
@@ -8872,3 +8871,7 @@ button.admin-modal-close:hover {
   line-height: 1.4;
 }
 .quick-contribution-consent input { flex: 0 0 auto; margin-top: .18rem; }
+
+.quick-original-price { display: block; color: var(--body); font-size: 11px; line-height: 1.3; font-weight: 600; }
+.quick-original-price > span { color: #087c59; }
+.quick-total-price { text-align: right; flex-shrink: 0; }

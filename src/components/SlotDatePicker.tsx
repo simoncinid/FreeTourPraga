@@ -71,7 +71,15 @@ export function SlotDatePicker({
   const triggerRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const available = useMemo(() => [...days].sort(), [days]);
-  const discountedSet = useMemo(() => new Set(discountedDays.map((offer) => offer.date)), [discountedDays]);
+  const discountsByDay = useMemo(() => {
+    const result = new Map<string, number[]>();
+    for (const offer of discountedDays) {
+      const values = result.get(offer.date) ?? [];
+      if (!values.includes(offer.percent)) values.push(offer.percent);
+      result.set(offer.date, values);
+    }
+    return result;
+  }, [discountedDays]);
   const availableSet = useMemo(() => new Set(available), [available]);
   const months = useMemo(
     () => [...new Set(available.map(monthKey))],
@@ -224,21 +232,24 @@ export function SlotDatePicker({
                 const date = `${month}-${String(index + 1).padStart(2, "0")}`;
                 const enabled = availableSet.has(date);
                 const selected = value === date;
-                const discounted = enabled && discountedSet.has(date);
+                const percents = enabled ? discountsByDay.get(date)?.sort((a, b) => a - b) : undefined;
+                const discounted = !!percents?.length;
+                const discountLabel = percents?.length ? `${percents[0]}${percents.length > 1 ? `–${percents[percents.length - 1]}` : ""}%` : "";
                 return (
                   <button
                     key={date}
                     type="button"
                     disabled={!enabled}
                     aria-pressed={selected}
-                    aria-label={`${formatDay(date)}${discounted ? ", sconto disponibile" : ""}`}
+                    aria-label={`${formatDay(date)}${discounted ? `, sconto ${discountLabel} disponibile` : ""}`}
                     className={`slot-date-day${enabled ? " is-available" : ""}${discounted ? " is-discounted" : ""}${selected ? " is-selected" : ""}`}
                     onClick={() => {
                       onChange(date);
                       setOpen(false);
                     }}
                   >
-                    {index + 1}
+                    <span>{index + 1}</span>
+                    {discounted && <span className="slot-date-discount">−{discountLabel}</span>}
                   </button>
                 );
               })}

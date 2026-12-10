@@ -143,6 +143,9 @@ export function QuickBooking({
   const free = isFreeTour(currentTour);
   const lastMinuteFactor = 1 - (selected?.lastMinutePercent ?? 0) / 100;
   const departurePrice = (cents: number) => Math.round(cents * lastMinuteFactor);
+  const originalTotal = dynamic
+    ? categoriesFor(currentTour).reduce((sum, c) => sum + (quantities[c.id] ?? 0) * c.priceCents, 0)
+    : adults * units.adult + children * units.child + infants * units.infant;
   const paidInCzk =
     !free &&
     currentTour.currency === "CZK" &&
@@ -370,6 +373,9 @@ export function QuickBooking({
               <div className="quick-booking-guest-row" key={band.label}>
                 <span>
                   {band.label}
+                  {!free && band.price > 0 && !!selected?.lastMinutePercent && (
+                    <span className="quick-original-price"><span>−{selected.lastMinutePercent}%</span> <del>{formatMoney(band.price, currentTour.currency)}</del></span>
+                  )}
                   <strong className="block text-sm">
                     {band.price === 0
                       ? isFreeTour(currentTour) && !("displayFree" in band && band.displayFree)
@@ -413,6 +419,10 @@ export function QuickBooking({
             <span>
               {guests} {guests === 1 ? "persona" : "persone"} · Totale
             </span>
+            <span className="quick-total-price">
+            {!free && originalTotal > 0 && !!selected?.lastMinutePercent && (
+              <span className="quick-original-price"><span>−{selected.lastMinutePercent}%</span> <del>{formatMoney(originalTotal, currentTour.currency)}</del></span>
+            )}
             <strong>
               {formatMoney(
                 dynamic
@@ -429,6 +439,7 @@ export function QuickBooking({
                 currentTour.currency,
               )}
             </strong>
+            </span>
           </p>}
           {contribution > 0 && (
             <label className="quick-contribution-consent">
