@@ -2,9 +2,13 @@ import type { Reservation } from "./model";
 
 export const bookingLabels = {
   pending: "Prenotato",
-  awaiting_payment: "Contattato",
   confirmed: "Confermato",
   cancelled: "Cancellato",
+} as const;
+
+export const requestedPaymentMethodLabels = {
+  office: "Richiesta pagamento in ufficio",
+  link: "Richiesta pagamento con link",
 } as const;
 
 export const paymentLabels = {
@@ -17,7 +21,9 @@ export const paymentLabels = {
 export function bookingState(
   status: Reservation["status"],
 ): keyof typeof bookingLabels {
-  return status === "present" || status === "no_show" ? "confirmed" : status;
+  if (status === "present" || status === "no_show") return "confirmed";
+  if (status === "awaiting_payment") return "pending";
+  return status;
 }
 
 export function paymentState(booking: Reservation): keyof typeof paymentLabels {

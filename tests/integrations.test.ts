@@ -54,14 +54,20 @@ const input = () =>
     paymentMethod: "cash",
     termsAccepted: true,
   });
-test("cash checkout queues a receipt and staff confirmation queues the confirmation email and ICS", async () => {
+test("cash checkout queues a single cumulative customer receipt and confirmation queues per-tour emails and ICS", async () => {
   const order = await createOrder(input(), randomUUID());
   await transaction((state) => {
     const booking = state.bookings.find((item) => item.orderId === order.id)!;
     assert.equal(booking.status, "pending");
-    const receipt = state.jobs.find((job) => job.bookingPnr === booking.pnr && job.key.includes(":Ricevuta:"));
+    const receipt = state.jobs.find((job) => job.orderId === order.id && job.key.startsWith("email-order-received:"));
     assert.ok(receipt);
+    assert.equal(receipt.to, booking.email);
     assert.doesNotMatch(receipt.html!, /href=""/);
+    // Nessuna email ad admin UWT né interna in stato Prenotato (§ 2.1).
+    assert.equal(
+      state.jobs.filter((job) => job.bookingPnr === booking.pnr && (job.key.startsWith("email-admin:") || job.key.startsWith("email-internal:"))).length,
+      0,
+    );
     booking.status = "confirmed";
     notification(state, booking, "Confermata");
   });
@@ -184,11 +190,7 @@ test("pending WhatsApp bookings on paid tours can move within the customer deadl
   assert.equal((await managedBooking(booking.pnr, proof)).slotId, alternate.id);
 });
 
-test("WhatsApp receipt email contains a durable link to reopen payment options", async () => {
-  await transaction((state) => {
-    state.settings.emailTemplates.received.text = "Ciao {nome}\n{manageUrl}";
-    state.settings.emailTemplates.received.html = "<p>{manageUrl}</p>";
-  });
+test("WhatsApp receipt email contains confirmation links to confirm and choose payment", async () => {
   const order = await createOrder(
     publicCheckoutSchema.parse({
       items: [{ tourSlug: "castello-praga-mala-strana", slotId: "castle-3", adults: 1 }],
@@ -200,10 +202,12 @@ test("WhatsApp receipt email contains a durable link to reopen payment options",
     randomUUID(),
   );
   const state = await readState();
-  const booking = state.bookings.find((item) => item.orderId === order.id)!;
-  const email = state.jobs.find((job) => job.bookingPnr === booking.pnr && job.key.includes(":Ricevuta:"))!;
-  assert.match(email.text!, /Riapri la scelta del pagamento: https?:\/\/[^\s]+\/prenotazione\/confermata\?proof=/);
-  assert.match(email.html!, /Riapri la scelta del pagamento/);
+  const email = state.jobs.find((job) => job.orderId === order.id && job.key.startsWith("email-order-received:"))!;
+  assert.ok(email);
+  assert.match(email.text!, /https?:\/\/[^\s]+\/prenotazione\/confermata\?proof=[^&\s]+&confirm=link/);
+  assert.match(email.text!, /https?:\/\/[^\s]+\/prenotazione\/confermata\?proof=[^&\s]+&confirm=office/);
+  assert.match(email.html!, /Conferma il\/i tour e richiedi link di pagamento su WhatsApp/);
+  assert.match(email.html!, /Conferma il\/i tour e richiedi appuntamento in ufficio/);
 });
 test("checkout rejects stripe payment method", () => {
   assert.throws(() =>

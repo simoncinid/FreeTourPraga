@@ -120,9 +120,14 @@ export function defaultAdminEmailTemplate(): EmailTemplates["admin"] {
 export function defaultEmailTemplates(): EmailTemplates {
   return {
     received: {
-      subject: "Prenotazione ricevuta · {pnr} · {tour}",
-      text: "Ciao {nome},\n\nAbbiamo ricevuto la tua prenotazione {pnr} per {tour} del {fecha} alle {hora} ({persone}).\nRiceverai la conferma quando il team avrà verificato la prenotazione.\n\n{pagamento}\n{nota}\n{incontro}, {indirizzo}\n\n{manageUrl}\nRiapri la scelta del pagamento: {paymentUrl}\n{firma}",
-      html: '<p>Ciao {nome},</p><p>Abbiamo ricevuto la tua prenotazione <b>{pnr}</b> per {tour} del {fecha} alle {hora} ({persone}). Riceverai la conferma quando il team avrà verificato la prenotazione.</p><p>{pagamento}<br>{nota}</p><p>{incontro}, {indirizzo}</p><p><a href="{manageUrl}">Gestisci prenotazione</a></p><p><a href="{paymentUrl}">Riapri la scelta del pagamento</a></p><p>{firma}</p>',
+      subject: "Prenotazione ricevuta (da confermare) · {pnr}",
+      text: "Ciao {nome},\n\nAbbiamo ricevuto la tua richiesta di prenotazione.\nATTENZIONE: i tour non sono ancora confermati.\n\n{dettagli}\n\nPer confermare, usa i pulsanti dedicati qui sotto.\n{firma}",
+      html: "<p>Ciao {nome},</p><p>Abbiamo ricevuto la tua richiesta di prenotazione.</p><p><strong>ATTENZIONE: i tour non sono ancora confermati.</strong></p>{dettagli}<p>{firma}</p>",
+    },
+    internal: {
+      subject: "Notifica operativa ({kind}) · {pnr} · {tour}",
+      text: "Evento: {kind}\nPNR: {pnr}\nTour: {tour}\nData: {fecha} {hora}\nCliente: {nome} ({email} · {telefono})\nPersone: {persone}\nTotale: {totale}\nStato pagamento: {pagamento}\nNote: {note}\n\n{dettagli}",
+      html: "<p><strong>Evento:</strong> {kind}</p><ul><li><b>PNR:</b> {pnr}</li><li><b>Tour:</b> {tour}</li><li><b>Data:</b> {fecha} {hora}</li><li><b>Cliente:</b> {nome} ({email} · {telefono})</li><li><b>Persone:</b> {persone}</li><li><b>Totale:</b> {totale}</li><li><b>Pagamento:</b> {pagamento}</li></ul><p>{note}</p><p>{dettagli}</p>",
     },
     adminCancelled: {
       subject: "Cancellazione freetourpraga.com italiano · {pnr}",
@@ -373,6 +378,7 @@ export function normalizeEmailTemplates(raw: unknown, configured = false): Email
   if (!configured && isLegacyCancelledTemplate(cancelled)) Object.assign(cancelled, defaults.cancelled);
   return {
     received: asTemplate(value.received, defaults.received),
+    internal: asTemplate(value.internal, defaults.internal!),
     adminCancelled: asTemplate(value.adminCancelled, defaults.adminCancelled),
     inquiry: asTemplate(value.inquiry, defaults.inquiry),
     lowSeats: asTemplate(value.lowSeats, defaults.lowSeats),

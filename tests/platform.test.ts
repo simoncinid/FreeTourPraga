@@ -12,7 +12,9 @@ import {
 } from "../src/lib/platform/store";
 import {
   createOrder,
+  confirmOrder,
   cancelReservation,
+  restoreReservation,
   moveReservation,
   orderConfirmation,
   quote,
@@ -390,26 +392,50 @@ test("mixed checkout acknowledges all items and only expires held seats awaiting
   assert.deepEqual(receipt.bookings.map((booking) => booking.status), ["pending", "pending"]);
   const state = await readState();
   const freeBooking = state.bookings.find((booking) => booking.pnr === order.pnrs[1])!;
-  assert.match(state.jobs.find((job) =>
-    job.bookingPnr === freeBooking.pnr && job.to === freeBooking.email,
-  )!.text!, /Abbiamo ricevuto/);
-  for (const [index, pnr] of order.pnrs.entries()) {
-    const receipt = state.jobs.find((job) => job.key.startsWith(`email-admin:${pnr}:Ricevuta:`));
-    assert.ok(receipt);
-    assert.match(receipt.from!, /^".+  \d{2}\/\d{2}\/\d{4}" <info@it\.freetourpraga\.com>$/);
-    assert.equal(receipt.subject, "Reserva it.freetourpraga.com italiano");
-    const expectedTotal = ["29 EUR", "0 EUR"][index];
-    assert.ok(receipt.text!.includes(`\nTotal a pagar: ${expectedTotal}\n`));
-    assert.ok(receipt.html!.includes(`<p>Total a pagar: ${expectedTotal}</p>`));
-    assert.match(receipt.text!, /\n\nAfiliado: \[wp_affiliates\]\n\nMensaje:\n/);
+  const cumulative = state.jobs.filter((job) => job.orderId === order.id && job.key.startsWith("email-order-received:"));
+  assert.equal(cumulative.length, 1);
+  assert.match(cumulative[0].text!, /Abbiamo ricevuto/);
+  assert.match(cumulative[0].text!, /NON sono ancora confermati/);
+  // Nessuna email ad admin UWT né interna finché lo stato è Prenotato (§ 2.1).
+  for (const pnr of order.pnrs) {
+    assert.equal(state.jobs.filter((job) => job.key.startsWith(`email-admin:${pnr}:`)).length, 0);
   }
-  releaseExpired(state, Date.parse(order.expiresAt) + 1);
-  const paidSlot = state.tours[0].slots.find(({ id }) => id === normal.items[0].slotId)!;
-  assert.equal(paidSlot.reserved, 0);
+  // Al click di conferma del cliente: partono email separate al cliente, UWT e interna, con anti-duplicazione (§ 2.2 & § 2.3).
+  const confirmed = await confirmOrder(order.token, "link");
+  assert.equal(confirmed.alreadyConfirmed, false);
+  const duplicate = await confirmOrder(order.token, "office");
+  assert.equal(duplicate.alreadyConfirmed, true);
+  const afterConfirm = await readState();
+  for (const [index, pnr] of order.pnrs.entries()) {
+    const b = afterConfirm.bookings.find((item) => item.pnr === pnr)!;
+    assert.equal(b.status, "confirmed");
+    assert.equal(b.requestedPaymentMethod, "link");
+    const uwtJobs = afterConfirm.jobs.filter((job) => job.key.startsWith(`email-admin:${pnr}:Confermata:`));
+    assert.equal(uwtJobs.length, 1);
+    assert.match(uwtJobs[0].from!, /^".+  \d{2}\/\d{2}\/\d{4}" <info@it\.freetourpraga\.com>$/);
+    assert.equal(uwtJobs[0].subject, "Reserva it.freetourpraga.com italiano");
+    const expectedTotal = ["29 EUR", "0 EUR"][index];
+    assert.ok(uwtJobs[0].text!.includes(`\nTotal a pagar: ${expectedTotal}\n`));
+    assert.ok(uwtJobs[0].html!.includes(`<p>Total a pagar: ${expectedTotal}</p>`));
+    assert.match(uwtJobs[0].text!, /\n\nAfiliado: \[wp_affiliates\]\n\nMensaje:\n/);
+    const internalJobs = afterConfirm.jobs.filter((job) => job.key.startsWith(`email-internal:${pnr}:Confermata:`));
+    assert.equal(internalJobs.length, 1);
+  }
+  // Ripristino manuale dopo cancellazione (§ 2.4): cancellazione mai inviata a UWT, ripristino rialloca i posti.
+  await cancelReservation(order.pnrs[0], "Errore cliente", "admin@test.it");
+  const afterCancel = await readState();
+  const cancelJobs = afterCancel.jobs.filter((job) => job.bookingPnr === order.pnrs[0] && job.key.startsWith("email-internal-cancel:"));
+  assert.equal(cancelJobs.length, 1);
+  assert.doesNotMatch(cancelJobs[0].to!, /admin@unitedworldtours?\.eu/i);
+  await restoreReservation(order.pnrs[0], "admin@test.it");
+  const afterRestore = await readState();
+  assert.equal(afterRestore.bookings.find((b) => b.pnr === order.pnrs[0])!.status, "confirmed");
   assert.equal(freeBooking.status, "pending");
-  assert.equal(state.tours.find((t) => t.slug === freeTour)!.slots.find(({ id }) => id === freeSlot)!.reserved, 2);
-  releaseExpired(state, Date.parse(order.expiresAt) + 1);
-  assert.equal(paidSlot.reserved, 0);
+  // Test hold expiry on a fresh unconfirmed order
+  const expiringOrder = await createOrder(publicCheckoutSchema.parse(input("old-town-4")), randomUUID());
+  const stateBeforeExpire = await readState();
+  releaseExpired(stateBeforeExpire, Date.parse(expiringOrder.expiresAt) + 1);
+  assert.equal(stateBeforeExpire.bookings.find((b) => b.orderId === expiringOrder.id)!.status, "cancelled");
 });
 
 test("catalog validation preserves required operational fields", async () => {

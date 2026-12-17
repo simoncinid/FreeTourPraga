@@ -3,7 +3,7 @@ import { RichTextEditor } from "./RichTextEditor";
 import { InlineRichField } from "./InlineRichField";
 import { readRichTextField } from "./useRichTextField";
 import { hasInlineFormatting, paintPreviewText, previewInlineValue, removedFieldCss } from "./previewText";
-import { richHasText } from "@/lib/rich-text";
+import { richHasContent, richHasText } from "@/lib/rich-text";
 import { AdminNotice } from "./AdminNotice";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Search, X } from "lucide-react";
@@ -1155,9 +1155,12 @@ export function VisualContentEditor({
             ) : selection.kind === "html" ? (
               <RichTextEditor
                 label="Testo formattato"
-                html={richHasText(value) ? value : undefined}
+                allowImages
+                html={richHasContent(value) ? value : undefined}
                 text={value}
-                onChange={(html, plain) => setValue(plain ? html : plain)}
+                onChange={(html, plain) =>
+                  setValue(plain || html.includes("<img") ? html : plain)
+                }
               />
             ) : selection.kind === "link" ? (
               <label>

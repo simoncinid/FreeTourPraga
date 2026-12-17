@@ -84,11 +84,19 @@ export const calendarOperationSchema = z
       .array(z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/))
       .max(20)
       .default([]),
-    action: z.enum(["open", "close", "capacity", "restore", "remove"]),
+    action: z.enum(["open", "close", "capacity", "restore", "remove", "reschedule"]),
     capacity: z.number().int().min(1).max(10000).optional(),
+    fromTime: z
+      .string()
+      .regex(/^([01]\d|2[0-3]):[0-5]\d$/)
+      .optional(),
+    toTime: z
+      .string()
+      .regex(/^([01]\d|2[0-3]):[0-5]\d$/)
+      .optional(),
   })
   .refine(
-    (v) => !v.ruleId || (v.tourIds.length === 1 && !v.dates && v.action !== "restore"),
+    (v) => !v.ruleId || (v.tourIds.length === 1 && !v.dates && v.action !== "restore" && v.action !== "reschedule"),
     "Seleziona un solo tour per modificare una regola",
   )
   .refine(
@@ -101,8 +109,15 @@ export const calendarOperationSchema = z
       v.action === "close" ||
       v.action === "restore" ||
       v.action === "remove" ||
+      v.action === "reschedule" ||
       v.capacity !== undefined,
     "Indica la capienza",
+  )
+  .refine(
+    (v) =>
+      v.action !== "reschedule" ||
+      (Boolean(v.fromTime) && Boolean(v.toTime) && v.fromTime !== v.toTime),
+    "Indica l’orario attuale e il nuovo orario (diversi tra loro)",
   );
 export const itemSchema = z.object({
   tourSlug: text(),
@@ -209,6 +224,7 @@ export const settingsSchema = z.object({
   emailFooter: text(1000),
   emailTemplates: z.object({
     received: emailKindTemplateSchema.optional(),
+    internal: emailKindTemplateSchema.optional(),
     confirmed: emailKindTemplateSchema,
     adminCancelled: emailKindTemplateSchema.optional(),
     inquiry: emailKindTemplateSchema.optional(),

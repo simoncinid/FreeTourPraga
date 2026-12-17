@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useLayoutEffect, useRef } from "react";
-import { richHasText, sanitizeRichText } from "@/lib/rich-text";
+import { richHasContent, sanitizeRichText } from "@/lib/rich-text";
 import { useFormatTool } from "./FormatTool";
 
 function inlineHtml(node: HTMLElement) {
@@ -63,7 +63,7 @@ export function useRichTextField(
   useLayoutEffect(() => {
     const node = editor.current;
     if (!node) return;
-    if (richHasText(html)) {
+    if (richHasContent(html)) {
       const next = sanitizeRichText(html!);
       if (readRichTextField(node).html !== next) node.innerHTML = next;
     } else if (node.innerText.replace(/\u00a0/g, " ").trim() !== text.trim()) {

@@ -1,10 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { S3Client, PutObjectCommand } from "@aws-sdk/client-s3";
 import sharp from "sharp";
 import { HttpError, requireStaff, checkOrigin } from "./security";
 import { tourImageUrlSchema } from "./validation";
 import { database, localMode } from "./store";
+import type { PlatformState } from "./model";
 export async function uploadMedia(request: Request) {
   await requireStaff(["admin"]);
   checkOrigin(request);
@@ -154,4 +156,136 @@ export async function uploadSupportFile(request: Request) {
     "image/webp",
   );
   return { ...stored, name, kind: "image" as const };
+}
+
+export type GalleryMediaItem = {
+  url: string;
+  label: string;
+  category: "Caricate" | "Tour" | "Blog" | "Sito";
+};
+
+function humanizeImageFilename(filename: string) {
+  return filename
+    .replace(/\.[^.]+$/, "")
+    .replace(/[-_]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+async function scanPublicImages(dir: string, prefix = "/images"): Promise<GalleryMediaItem[]> {
+  const results: GalleryMediaItem[] = [];
+  let entries;
+  try {
+    entries = await readdir(dir, { withFileTypes: true });
+  } catch {
+    return results;
+  }
+  for (const entry of entries) {
+    if (entry.name.startsWith(".")) continue;
+    const full = join(dir, entry.name);
+    const rel = `${prefix}/${entry.name}`;
+    if (entry.isDirectory()) {
+      results.push(...(await scanPublicImages(full, rel)));
+    } else if (
+      /\.(?:webp|jpe?g|png|avif)$/i.test(entry.name) &&
+      !/^(?:email-logo|icon|favicon)/i.test(entry.name)
+    ) {
+      results.push({
+        url: rel,
+        label: humanizeImageFilename(entry.name) || entry.name,
+        category: "Sito",
+      });
+    }
+  }
+  return results;
+}
+
+/** Elenco deduplicato delle immagini disponibili nella galleria interna del sito. */
+export async function listMedia(s: PlatformState): Promise<GalleryMediaItem[]> {
+  const byUrl = new Map<string, GalleryMediaItem>();
+  const add = (
+    url: string | undefined,
+    label: string | undefined,
+    category: GalleryMediaItem["category"],
+  ) => {
+    const clean = (url || "").trim();
+    if (!clean) return;
+    if (!/^\/(?!\/)|^https:\/\//.test(clean)) return;
+    const existing = byUrl.get(clean);
+    const cleanLabel = (label || "").trim();
+    if (!existing) {
+      byUrl.set(clean, {
+        url: clean,
+        label: cleanLabel || humanizeImageFilename(clean.split("/").pop() || "Foto"),
+        category,
+      });
+    } else if (existing.label === "Foto caricata" && cleanLabel) {
+      existing.label = cleanLabel;
+    }
+  };
+
+  // 1. Foto caricate dallo staff (localMode o DB)
+  if (localMode()) {
+    try {
+      const files = await readdir(".data/media");
+      const webps = files.filter((f) => /\.webp$/i.test(f) && !f.startsWith("support-"));
+      const stats = await Promise.all(
+        webps.map(async (name) => {
+          try {
+            const info = await stat(join(".data/media", name));
+            return { name, mtimeMs: info.mtimeMs };
+          } catch {
+            return { name, mtimeMs: 0 };
+          }
+        }),
+      );
+      stats.sort((a, b) => b.mtimeMs - a.mtimeMs);
+      for (const file of stats.slice(0, 200)) {
+        add(`/api/media/${file.name}`, "Foto caricata", "Caricate");
+      }
+    } catch {
+      // Directory .data/media might not exist yet.
+    }
+  } else if (!process.env.MEDIA_BUCKET) {
+    try {
+      const rows = await database().mediaAsset.findMany({
+        select: { id: true, createdAt: true },
+        orderBy: { createdAt: "desc" },
+        take: 200,
+      });
+      for (const row of rows) {
+        if (/\.webp$/i.test(row.id) && !row.id.startsWith("support-")) {
+          add(`/api/media/${row.id}`, "Foto caricata", "Caricate");
+        }
+      }
+    } catch {
+      // Ignore transient read errors so other sources remain available.
+    }
+  }
+
+  // 2. Foto usate nei tour
+  for (const tour of s.tours) {
+    add(tour.imageUrl, tour.title, "Tour");
+    for (const photo of tour.galleryImages ?? []) {
+      add(photo.url, photo.alt || tour.title, "Tour");
+    }
+  }
+
+  // 3. Foto usate negli articoli del blog / informazioni utili
+  for (const article of s.siteContent?.gallery ?? []) {
+    add(article.imageUrl, article.imageAlt || article.title, "Blog");
+    for (const block of article.blocks ?? []) {
+      if (block.type === "image" || block.type === "split") {
+        add(block.imageUrl, block.alt || article.title, "Blog");
+      }
+    }
+  }
+
+  // 4. Foto statiche in public/images
+  const publicImages = await scanPublicImages(join(process.cwd(), "public", "images"));
+  for (const item of publicImages) {
+    add(item.url, item.label, "Sito");
+  }
+
+  return [...byUrl.values()];
 }

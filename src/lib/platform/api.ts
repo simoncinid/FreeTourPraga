@@ -70,6 +70,7 @@ import {
   slotFor,
   cancelReservation,
   CheckoutPriceChanged,
+  confirmOrder,
   createOrder,
   orderConfirmation,
   managedBooking,
@@ -79,11 +80,12 @@ import {
   notification,
   quote,
   releaseExpired,
+  restoreReservation,
 } from "./booking";
 import { runJobs, sendEmailTest } from "./providers";
 import { emailProvider } from "./email-delivery";
 import { maintainPrivacy } from "./maintenance";
-import { uploadMedia, uploadSupportFile } from "./media";
+import { listMedia, uploadMedia, uploadSupportFile } from "./media";
 import { siteContent } from "./content";
 import { siteContentSchema } from "./content-validation";
 import { prepareArticles } from "../article-urls";
@@ -347,6 +349,25 @@ export async function platformApi(request: Request, path: string[]) {
         .parse(await jsonBody(request));
       return ok(await orderConfirmation(proof));
     }
+    if (route === "confirm" && method === "POST") {
+      await rateLimit(request, "confirm", 30);
+      const { proof, mode } = z
+        .object({
+          proof: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+          mode: z.enum(["link", "office", "free"]),
+        })
+        .parse(await jsonBody(request));
+      const result = await confirmOrder(proof, mode);
+      if (!result.alreadyConfirmed) {
+        after(async () => {
+          await runJobs(result.pnrs);
+        });
+      }
+      return ok({
+        alreadyConfirmed: result.alreadyConfirmed,
+        confirmation: result.confirmation,
+      });
+    }
     if (route === "inquiry" && method === "POST") {
       await rateLimit(request, "inquiry", 5);
       const body = z
@@ -403,6 +424,8 @@ export async function platformApi(request: Request, path: string[]) {
     if (path[0] === "admin") {
       const user = await requireStaff();
       const section = path[1];
+      if (route === "admin/media" && method === "GET")
+        return ok({ items: await listMedia(await readState()) });
       if (route === "admin/media" && method === "POST")
         return ok(
           request.headers.get("x-upload-kind") === "support"
@@ -581,7 +604,7 @@ export async function platformApi(request: Request, path: string[]) {
             .join(", ");
           audit(s, user.email, "calendar.operation", JSON.stringify(body), {
             before: before || "nessuna partenza nel periodo",
-            after: `${body.action}${body.times?.length ? ` ${body.times.join(", ")}` : ""}${body.capacity ? ` capienza ${body.capacity}` : ""} · ${departureLines(s, body.tourIds, span) || "aggiornato"}`,
+            after: `${body.action}${body.fromTime && body.toTime ? ` ${body.fromTime}→${body.toTime}` : body.times?.length ? ` ${body.times.join(", ")}` : ""}${body.capacity ? ` capienza ${body.capacity}` : ""} · ${departureLines(s, body.tourIds, span) || "aggiornato"}`,
             tour: names,
             when: body.dates?.length
               ? `${body.dates[0]} → ${body.dates[body.dates.length - 1]}`
@@ -787,6 +810,7 @@ export async function platformApi(request: Request, path: string[]) {
             infants: z.number().int().min(0).max(100).optional(),
             action: z.enum([
               "cancel",
+              "restore",
               "move",
               "update",
               "refund-record",
@@ -802,6 +826,7 @@ export async function platformApi(request: Request, path: string[]) {
               .enum(["pending", "confirmed", "present", "no_show", "awaiting_payment"])
               .optional(),
             presence: z.enum(["present", "no_show"]).nullable().optional(),
+            requestedPaymentMethod: z.enum(["office", "link"]).nullable().optional(),
             paymentStatus: z
               .enum(["paid", "pending", "contacted", "not_required", "paid_office", "paid_link", "partially_paid"])
               .optional(),
@@ -892,6 +917,8 @@ export async function platformApi(request: Request, path: string[]) {
               user.email,
             ),
           );
+        if (body.action === "restore")
+          return ok(await restoreReservation(body.pnr, user.email));
         if (body.action === "move")
           return ok(
             await moveReservation(body.pnr, body.slotId || "", user.email),
@@ -940,7 +967,13 @@ export async function platformApi(request: Request, path: string[]) {
               delete b.presence;
             }
             if (body.presence !== undefined && b.status === "confirmed") b.presence = body.presence ?? undefined;
+            if (body.requestedPaymentMethod !== undefined) {
+              b.requestedPaymentMethod = body.requestedPaymentMethod ?? undefined;
+            }
             if (b.status !== "pending" && b.paymentMethod === "whatsapp") b.whatsappHold = false;
+            const previousPaymentStatus = paymentState(b);
+            const previousPaidCents = amountPaid(b);
+            let paymentRecordedEmailNeeded = false;
             if (body.paymentStatus) {
               const payment = body.paymentStatus === "paid" ? "paid_link" : body.paymentStatus;
               if (payment === "partially_paid" &&
@@ -953,13 +986,24 @@ export async function platformApi(request: Request, path: string[]) {
                 : payment === "paid_office" || payment === "paid_link"
                   ? b.totalCents
                   : 0;
+              if (
+                (payment === "paid_office" ||
+                  payment === "paid_link" ||
+                  payment === "partially_paid") &&
+                (payment !== previousPaymentStatus ||
+                  (payment === "partially_paid" && b.paidCents !== previousPaidCents))
+              ) {
+                paymentRecordedEmailNeeded = true;
+              }
             }
             if (b.status === "confirmed" && previousStatus !== "confirmed")
               notification(s, b, "Confermata");
+            else if (paymentRecordedEmailNeeded)
+              notification(s, b, "Aggiornata", { customerOnly: true });
             else if (body.notify || (contactChanged && b.status === "confirmed"))
-              notification(s, b, "Aggiornata");
+              notification(s, b, "Aggiornata", { customerOnly: true });
             else if (contactChanged)
-              notification(s, b, "Ricevuta");
+              notification(s, b, "Ricevuta", { customerOnly: true });
             const slot = s.tours
               .find((tour) => tour.slug === b.tourSlug)
               ?.slots.find((item) => item.id === b.slotId);

@@ -107,15 +107,39 @@ export function ensureWpAffiliates(s: PlatformState) {
   }
 }
 
-export function bookingAdminRecipients(override?: string) {
-  const raw =
-    override ||
-    process.env.BOOKING_ADMIN_EMAILS ||
-    process.env.ADMIN_EMAIL ||
-    "info@freetourpraga.com,admin@unitedworldtours.eu";
-  return raw
+const UWT_ADMIN_EMAIL = "admin@unitedworldtours.eu";
+const UWT_ADMIN_PATTERN = /^admin@unitedworldtours?\.eu$/i;
+
+export function isUwtAdminEmail(address: string) {
+  return UWT_ADMIN_PATTERN.test(address.trim());
+}
+
+/** Destinatario UWT (solo prima conferma prenotazione). */
+export function uwtAdminRecipients(override?: string) {
+  const raw = override || process.env.UWT_BOOKING_EMAILS || UWT_ADMIN_EMAIL;
+  const addresses = raw
     .split(",")
     .map((e) => e.trim())
-    .filter(Boolean)
-    .join(", ");
+    .filter(Boolean);
+  const uwtOnly = addresses.filter(isUwtAdminEmail);
+  return (uwtOnly.length ? uwtOnly : [UWT_ADMIN_EMAIL]).join(", ");
+}
+
+/** Email operativa interna (conferme, modifiche, cancellazioni; esclude sempre admin@unitedworldtours.eu). */
+export function internalOperationalRecipients(override?: string) {
+  const raw =
+    override ||
+    process.env.INTERNAL_OPERATIONAL_EMAIL ||
+    process.env.BOOKING_ADMIN_EMAILS ||
+    process.env.ADMIN_EMAIL ||
+    "info@freetourpraga.com";
+  const filtered = raw
+    .split(",")
+    .map((e) => e.trim())
+    .filter((e) => e && !isUwtAdminEmail(e));
+  return (filtered.length ? filtered : ["info@freetourpraga.com"]).join(", ");
+}
+
+export function bookingAdminRecipients(override?: string) {
+  return internalOperationalRecipients(override);
 }

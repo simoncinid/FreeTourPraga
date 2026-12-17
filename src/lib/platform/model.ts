@@ -17,6 +17,7 @@ export type Reservation = {
   minimumContributionCents?: number;
   paidCents?: number;
   paidVia?: "paid_office" | "paid_link";
+  requestedPaymentMethod?: "office" | "link";
   whatsappHold?: boolean;
   manualTotalCents?: number;
   presence?: "present" | "no_show";
@@ -103,6 +104,8 @@ export type Order = {
   paymentUrl?: string;
   stripeSessionId?: string;
   paymentIntentId?: string;
+  confirmedAt?: string;
+  requestedPaymentMethod?: "office" | "link";
   expiresAt: string;
   createdAt: string;
 };
@@ -143,6 +146,7 @@ export type EmailTemplates = {
   refunded: EmailKindTemplate;
   admin: EmailRouting & { subject: string; text: string };
   adminCancelled: EmailKindTemplate;
+  internal: EmailKindTemplate;
   inquiry: EmailKindTemplate;
   lowSeats: EmailKindTemplate;
   manualRefund: EmailKindTemplate;

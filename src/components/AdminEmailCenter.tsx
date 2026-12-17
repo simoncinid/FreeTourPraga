@@ -22,7 +22,8 @@ import { blockEnterSubmit } from "@/lib/form-guards";
 type TemplateKey = keyof Settings["emailTemplates"];
 type EditKey = TemplateKey | "footer";
 const templates: { key: EditKey; name: string; description: string }[] = [
-  { key: "received", name: "Prenotazione ricevuta", description: "Ricevuta inviata alla creazione" },
+  { key: "received", name: "Prenotazione ricevuta (cumulativa)", description: "Email unica iniziale al cliente in stato Prenotato" },
+  { key: "internal", name: "Notifica operativa interna", description: "Conferme, modifiche e cancellazioni al team interno (mai a UWT)" },
   { key: "inquiry", name: "Nuova richiesta", description: "Notifica delle richieste dal sito" },
   { key: "adminCancelled", name: "Avviso operativo di cancellazione", description: "Notifica di cancellazione allo staff" },
   { key: "lowSeats", name: "Posti in esaurimento", description: "Avviso di disponibilità ridotta" },

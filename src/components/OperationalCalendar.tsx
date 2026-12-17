@@ -176,6 +176,13 @@ export function OperationalCalendar({
   const [from, setFrom] = useState(today);
   const [to, setTo] = useState(monthBounds(today.slice(0, 7)).to);
   const [bulkOpen, setBulkOpen] = useState(false);
+  const [bulkAction, setBulkAction] = useState<
+    "close" | "capacity" | "reschedule" | "add"
+  >("close");
+  const [bulkCapacity, setBulkCapacity] = useState(25);
+  const [bulkFromTime, setBulkFromTime] = useState("");
+  const [bulkToTime, setBulkToTime] = useState("");
+  const [bulkAddTimes, setBulkAddTimes] = useState("10:00");
   const [closureDraft, setClosureDraft] = useState(() =>
     createInitialClosureDraft(today),
   );
@@ -266,15 +273,15 @@ export function OperationalCalendar({
       : `${ids.length} tour`;
   })();
   const single = ids.length === 1 ? tours.find((t) => t.id === ids[0]) : undefined;
-  const knownTimes = useMemo(() => {
+  const knownTimes = (() => {
     const set = new Set<string>();
     for (const tour of selected) {
       for (const time of extractTourKnownTimes(tour)) set.add(time);
     }
     return [...set].sort();
-  }, [selected]);
+  })();
 
-  const activeClosuresGrouped = useMemo(() => {
+  const activeClosuresGrouped = (() => {
     const groups = new Map<
       string,
       {
@@ -313,7 +320,7 @@ export function OperationalCalendar({
       }
     }
     return [...groups.values()];
-  }, [selected]);
+  })();
 
   const slotsByDate = new Map<string, Array<CatalogTour["slots"][number] & {
     tourTitle: string;
@@ -370,10 +377,10 @@ export function OperationalCalendar({
     setExpandedSlotId(null);
     setNewTourId(ids.length === 1 ? ids[0] : "");
   }
-  /** Solo tour con almeno una partenza nel giorno/i aperti nel drawer. */
-  const addTourOptions = dayTourOptions.map(([id, title]) => ({
-    id,
-    title,
+  /** Tutti i tour del catalogo per aggiungere rapidamente nuove partenze dal calendario. */
+  const addTourOptions = orderedTours.map((tour) => ({
+    id: tour.id,
+    title: tourFilterLabel(tour),
   }));
   const effectiveNewTourId =
     newTourId && addTourOptions.some((tour) => tour.id === newTourId)
@@ -411,14 +418,98 @@ export function OperationalCalendar({
     }
   }
 
-  async function submitClosureDraft() {
+  async function submitBulkAction() {
     if (!ids.length) {
       setClosureError("Seleziona almeno un tour.");
       return;
     }
-    const validated = validateClosureDraft(closureDraft, picked);
+    const draftForValidation =
+      bulkAction === "reschedule" || bulkAction === "add"
+        ? { ...closureDraft, timeScope: "all" as const, timesInput: "", repeat: "none" as const }
+        : bulkAction === "capacity"
+          ? { ...closureDraft, repeat: "none" as const }
+          : closureDraft;
+    const validated = validateClosureDraft(draftForValidation, picked);
     if (!validated.ok) {
       setClosureError(validated.error);
+      return;
+    }
+    if (bulkAction === "capacity") {
+      if (!Number.isFinite(bulkCapacity) || bulkCapacity < 1 || bulkCapacity > 10000) {
+        setClosureError("Indica una capienza valida (da 1 a 10000).");
+        return;
+      }
+      await run({
+        tourIds: ids,
+        from: validated.from,
+        to: validated.to,
+        ...(validated.dates ? { dates: validated.dates } : {}),
+        weekdays: validated.weekdays,
+        times: validated.times,
+        action: "capacity",
+        capacity: Math.round(bulkCapacity),
+      });
+      setClosureError("");
+      setPicked([]);
+      setBulkOpen(false);
+      return;
+    }
+    if (bulkAction === "reschedule") {
+      const fromParsed = parseCalendarTimes(bulkFromTime);
+      if (!fromParsed.ok || fromParsed.times.length !== 1) {
+        setClosureError("Indica un solo orario attuale valido (es. 10:00).");
+        return;
+      }
+      const toParsed = parseCalendarTimes(bulkToTime);
+      if (!toParsed.ok || toParsed.times.length !== 1) {
+        setClosureError("Indica un solo nuovo orario valido (es. 10:30).");
+        return;
+      }
+      if (fromParsed.times[0] === toParsed.times[0]) {
+        setClosureError("Il nuovo orario deve essere diverso da quello attuale.");
+        return;
+      }
+      await run({
+        tourIds: ids,
+        from: validated.from,
+        to: validated.to,
+        ...(validated.dates ? { dates: validated.dates } : {}),
+        weekdays: validated.weekdays,
+        times: [],
+        action: "reschedule",
+        fromTime: fromParsed.times[0],
+        toTime: toParsed.times[0],
+      });
+      setClosureError("");
+      setPicked([]);
+      setBulkOpen(false);
+      return;
+    }
+    if (bulkAction === "add") {
+      const parsed = parseCalendarTimes(bulkAddTimes);
+      if (!parsed.ok || !parsed.times.length) {
+        setClosureError(
+          parsed.ok ? "Indica almeno un orario valido (es. 10:00)." : parsed.error,
+        );
+        return;
+      }
+      if (!Number.isFinite(bulkCapacity) || bulkCapacity < 1 || bulkCapacity > 10000) {
+        setClosureError("Indica una capienza valida (da 1 a 10000).");
+        return;
+      }
+      await run({
+        tourIds: ids,
+        from: validated.from,
+        to: validated.to,
+        ...(validated.dates ? { dates: validated.dates } : {}),
+        weekdays: validated.weekdays,
+        times: parsed.times,
+        action: "open",
+        capacity: Math.round(bulkCapacity),
+      });
+      setClosureError("");
+      setPicked([]);
+      setBulkOpen(false);
       return;
     }
     if (!saveClosure) {
@@ -622,6 +713,9 @@ export function OperationalCalendar({
               }
               onClick={() => {
                 setClosureDraft(createInitialClosureDraft(today, picked));
+                setBulkAction("close");
+                setBulkFromTime(knownTimes[0] ?? "10:00");
+                setBulkToTime("");
                 setClosureError("");
                 setBulkOpen(true);
               }}
@@ -959,7 +1053,7 @@ export function OperationalCalendar({
       {bulkOpen && (
         <RecordDrawer
           title="Programmazione"
-          subtitle="Chiusure per i tour selezionati"
+          subtitle="Operazioni per i tour selezionati"
           close={() => {
             setBulkOpen(false);
             setClosureError("");
@@ -970,7 +1064,7 @@ export function OperationalCalendar({
             className="calendar-program-panel"
             onSubmit={(event) => {
               event.preventDefault();
-              void submitClosureDraft();
+              void submitBulkAction();
             }}
           >
             <fieldset className="calendar-program-tours">
@@ -1032,6 +1126,28 @@ export function OperationalCalendar({
               )}
             </fieldset>
 
+            <div className={closureCss.group}>
+              <label className={closureCss.field}>
+                Azione da eseguire
+                <select
+                  className="text-input"
+                  aria-label="Azione da eseguire"
+                  value={bulkAction}
+                  onChange={(e) => {
+                    setBulkAction(
+                      e.target.value as "close" | "capacity" | "reschedule" | "add",
+                    );
+                    if (closureError) setClosureError("");
+                  }}
+                >
+                  <option value="close">Chiusura / Cancellazione</option>
+                  <option value="capacity">Modifica capienza</option>
+                  <option value="reschedule">Cambio orario temporaneo</option>
+                  <option value="add">Aggiungi nuova partenza</option>
+                </select>
+              </label>
+            </div>
+
             <ClosureFormFields
               draft={closureDraft}
               onChange={(next) => {
@@ -1040,10 +1156,110 @@ export function OperationalCalendar({
               }}
               knownTimes={knownTimes}
               pickedDates={picked}
-              error={closureError}
+              showTimes={bulkAction === "close" || bulkAction === "capacity"}
+              timesLabel={
+                bulkAction === "capacity"
+                  ? "Orari da modificare"
+                  : "Orari da chiudere"
+              }
+              showRepeat={bulkAction === "close"}
+              error={bulkAction === "close" ? closureError : undefined}
             />
 
-            {activeClosuresGrouped.length > 0 && !!saveClosure && (
+            {bulkAction === "capacity" && (
+              <div className={closureCss.group}>
+                <label className={closureCss.field}>
+                  Nuovi posti disponibili
+                  <input
+                    className="text-input"
+                    type="number"
+                    min={1}
+                    max={10000}
+                    value={bulkCapacity}
+                    onChange={(e) => setBulkCapacity(Number(e.target.value))}
+                  />
+                </label>
+              </div>
+            )}
+
+            {bulkAction === "reschedule" && (
+              <div className={closureCss.group}>
+                {knownTimes.length > 0 && (
+                  <div className={closureCss.timePills} aria-label="Orari esistenti">
+                    {knownTimes.map((time) => (
+                      <button
+                        key={time}
+                        type="button"
+                        className={closureCss.timePill}
+                        aria-pressed={bulkFromTime === time}
+                        onClick={() => setBulkFromTime(time)}
+                      >
+                        {time}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <div className={closureCss.twoCols}>
+                  <label className={closureCss.field}>
+                    Orario attuale
+                    <input
+                      className="text-input"
+                      placeholder="Es. 10:00"
+                      value={bulkFromTime}
+                      onChange={(e) => setBulkFromTime(e.target.value)}
+                    />
+                  </label>
+                  <label className={closureCss.field}>
+                    Nuovo orario
+                    <input
+                      className="text-input"
+                      placeholder="Es. 10:30"
+                      value={bulkToTime}
+                      onChange={(e) => setBulkToTime(e.target.value)}
+                    />
+                  </label>
+                </div>
+                <p className="calendar-program-hint">
+                  Sovrascrive la partenza solo per le date selezionate, senza
+                  modificare la programmazione di base né ripetersi negli anni.
+                </p>
+              </div>
+            )}
+
+            {bulkAction === "add" && (
+              <div className={closureCss.group}>
+                <div className={closureCss.twoCols}>
+                  <label className={closureCss.field}>
+                    Orari (es. 10:00, 14:30)
+                    <input
+                      className="text-input"
+                      placeholder="Es. 10:00"
+                      value={bulkAddTimes}
+                      onChange={(e) => setBulkAddTimes(e.target.value)}
+                    />
+                  </label>
+                  <label className={closureCss.field}>
+                    Posti disponibili
+                    <input
+                      className="text-input"
+                      type="number"
+                      min={1}
+                      max={10000}
+                      value={bulkCapacity}
+                      onChange={(e) => setBulkCapacity(Number(e.target.value))}
+                    />
+                  </label>
+                </div>
+              </div>
+            )}
+
+            {bulkAction !== "close" && closureError && (
+              <p className={closureCss.error} role="alert">
+                {closureError}
+              </p>
+            )}
+
+            {bulkAction === "close" && activeClosuresGrouped.length > 0 && !!saveClosure && (
               <details className={closureCss.activeClosures}>
                 <summary>
                   <span>
@@ -1090,7 +1306,13 @@ export function OperationalCalendar({
                   type="submit"
                   disabled={busy || !ids.length}
                 >
-                  Applica chiusura
+                  {bulkAction === "close"
+                    ? "Applica chiusura"
+                    : bulkAction === "capacity"
+                      ? "Applica capienza"
+                      : bulkAction === "reschedule"
+                        ? "Applica cambio orario"
+                        : "Aggiungi partenze"}
                 </button>
               </div>
             </footer>
@@ -1416,7 +1638,7 @@ export function OperationalCalendar({
                       tourIds: [effectiveNewTourId],
                       dates: modalDates,
                       from: modalDates[0],
-                      to: modalDates[0],
+                      to: modalDates[modalDates.length - 1],
                       times: parsed.times,
                       action: "open",
                       capacity,

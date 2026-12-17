@@ -133,10 +133,7 @@ export function AdminOverview({
   const recent = useMemo(() => sortedRecent.slice(0, 10), [sortedRecent]);
   const unconfirmedRecent = useMemo(
     () =>
-      sortedRecent.filter((b) => {
-        const st = bookingState(b.status);
-        return st === "pending" || st === "awaiting_payment";
-      }),
+      sortedRecent.filter((b) => bookingState(b.status) === "pending"),
     [sortedRecent],
   );
   const confirmedRecent = useMemo(

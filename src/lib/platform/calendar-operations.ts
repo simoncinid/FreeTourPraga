@@ -26,9 +26,11 @@ type Operation = {
   to: string;
   weekdays: number[];
   times: string[];
-  action: "open" | "close" | "capacity" | "restore" | "remove";
+  action: "open" | "close" | "capacity" | "restore" | "remove" | "reschedule";
   capacity?: number;
   ruleId?: string;
+  fromTime?: string;
+  toTime?: string;
 };
 
 function shiftDate(iso: string, days: number) {
@@ -107,6 +109,134 @@ export function calendarOperation(
   const low: string[] = [];
   const bookedSlots = new Set(s.bookings.map((booking) => booking.slotId));
   for (const tour of targets as CatalogTour[]) {
+    if (op.action === "reschedule") {
+      if (!op.fromTime || !op.toTime || op.fromTime === op.toTime) {
+        throw new HttpError(
+          400,
+          "Indica l’orario attuale e il nuovo orario (diversi tra loro)",
+        );
+      }
+      generateScheduledSlots(tour);
+      let matchedAny = false;
+      const cursor = new Date(`${op.from}T12:00:00Z`);
+      while (cursor.toISOString().slice(0, 10) <= op.to) {
+        const date = cursor.toISOString().slice(0, 10);
+        const day = cursor.getUTCDay();
+        if (op.weekdays.includes(day)) {
+          const oldSlot = tour.slots.find((slot) => {
+            if (slot.removed && slot.reserved === 0) return false;
+            const local = pragueLocal(slot.startsAt);
+            return local.slice(0, 10) === date && local.slice(11, 16) === op.fromTime;
+          });
+          if (oldSlot) {
+            matchedAny = true;
+            const newStartsAt = pragueInstant(`${date}T${op.toTime}`);
+            const newEndsAt = new Date(
+              Date.parse(newStartsAt) + tour.durationMinutes * 60000,
+            ).toISOString();
+            const targetCapacity = op.capacity ?? oldSlot.capacity;
+            let newSlot = tour.slots.find((slot) => slot.startsAt === newStartsAt);
+            if (newSlot) {
+              newSlot.closed = false;
+              delete newSlot.removed;
+              newSlot.capacity = Math.max(
+                newSlot.reserved + oldSlot.reserved,
+                targetCapacity,
+              );
+            } else {
+              newSlot = {
+                id: `extra:${tour.id}:${date}:${op.toTime}`,
+                tourId: tour.id,
+                startsAt: newStartsAt,
+                endsAt: newEndsAt,
+                capacity: Math.max(oldSlot.reserved, targetCapacity),
+                reserved: 0,
+              };
+              tour.slots.push(newSlot);
+            }
+            const activeBookings = s.bookings.filter(
+              (b) =>
+                b.tourSlug === tour.slug &&
+                b.slotId === oldSlot.id &&
+                b.status !== "cancelled",
+            );
+            if (activeBookings.length > 0) {
+              for (const b of activeBookings) {
+                b.slotId = newSlot.id;
+                b.expiresAt = new Date(
+                  Date.parse(newSlot.startsAt) + 30 * 86400000,
+                ).toISOString();
+                newSlot.reserved += b.totalGuests;
+                oldSlot.reserved = Math.max(0, oldSlot.reserved - b.totalGuests);
+              }
+              newSlot.capacity = Math.max(newSlot.capacity, newSlot.reserved);
+              warnings.push(
+                `${tour.title} ${date}: ${activeBookings.length} prenotazion${activeBookings.length === 1 ? "e spostata" : "i spostate"} dalle ${op.fromTime} alle ${op.toTime} (nessuna email automatica inviata).`,
+              );
+            }
+            const stillReferenced = s.bookings.some((b) => b.slotId === oldSlot.id);
+            if (!stillReferenced && oldSlot.reserved === 0 && !oldSlot.id.startsWith("schedule:")) {
+              tour.slots = tour.slots.filter((slot) => slot.id !== oldSlot.id);
+            } else {
+              oldSlot.closed = true;
+              oldSlot.removed = true;
+            }
+            // Regole puntuali sul solo giorno modificato (mai ricorrenti né di base).
+            const removeRule: CalendarRule = {
+              id: randomUUID(),
+              from: date,
+              to: date,
+              weekdays: [day],
+              times: [op.fromTime],
+              action: "remove",
+              actor,
+              at: new Date().toISOString(),
+            };
+            const openRule: CalendarRule = {
+              id: randomUUID(),
+              from: date,
+              to: date,
+              weekdays: [day],
+              times: [op.toTime],
+              action: "open",
+              capacity: newSlot.capacity,
+              actor,
+              at: new Date().toISOString(),
+            };
+            tour.calendarRules = [
+              ...(tour.calendarRules ?? []).flatMap((rule) =>
+                subtractRule(tour, rule, {
+                  ...op,
+                  from: date,
+                  to: date,
+                  weekdays: [day],
+                  times: [op.fromTime!, op.toTime!],
+                }),
+              ),
+              removeRule,
+              openRule,
+            ];
+          }
+        }
+        cursor.setUTCDate(cursor.getUTCDate() + 1);
+      }
+      if (!matchedAny) {
+        warnings.push(
+          `${tour.title}: nessuna partenza trovata alle ${op.fromTime} nel periodo selezionato.`,
+        );
+      }
+      generateScheduledSlots(tour);
+      tour.calendarLog = [
+        {
+          at: new Date().toISOString(),
+          actor,
+          from: op.from,
+          to: op.to,
+        },
+        ...(tour.calendarLog ?? []),
+      ].slice(0, 40);
+      continue;
+    }
     const previous = op.ruleId
       ? tour.calendarRules?.find((rule) => rule.id === op.ruleId)
       : undefined;

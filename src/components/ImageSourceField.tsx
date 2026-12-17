@@ -2,6 +2,8 @@
 
 import Image from "next/image";
 import { useState } from "react";
+import { Images } from "lucide-react";
+import { InternalGalleryPicker } from "./InternalGalleryPicker";
 
 const ACCEPT = "image/jpeg,image/png,image/webp";
 const MAX_BYTES = 5 * 1024 * 1024;
@@ -62,6 +64,7 @@ export function ImageSourceField({
   onUploading?: (uploading: boolean) => void;
 }) {
   const [busy, setBusy] = useState(false);
+  const [galleryOpen, setGalleryOpen] = useState(false);
   const locked = disabled || busy;
 
   async function onFile(file: File | undefined) {
@@ -94,6 +97,30 @@ export function ImageSourceField({
           height={540}
           unoptimized
           className="max-h-56 w-full rounded-lg object-cover"
+        />
+      )}
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          className="button-secondary inline-flex items-center gap-2"
+          disabled={locked}
+          aria-expanded={galleryOpen}
+          onClick={() => setGalleryOpen((open) => !open)}
+        >
+          <Images size={15} aria-hidden />
+          {galleryOpen ? "Chiudi galleria interna" : "Scegli dalla galleria interna"}
+        </button>
+      </div>
+      {galleryOpen && (
+        <InternalGalleryPicker
+          selectedUrl={value}
+          onSelect={(item) => {
+            onChange(item.url);
+            if (onAltChange && !alt?.trim()) onAltChange(item.label);
+            setGalleryOpen(false);
+            onNotice?.("Immagine selezionata dalla galleria interna.");
+          }}
+          onClose={() => setGalleryOpen(false)}
         />
       )}
       <label className="grid gap-2 text-sm">

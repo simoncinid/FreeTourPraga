@@ -25,7 +25,13 @@ import { availableCoupon } from "./coupons";
 import { formatMoney } from "../format";
 import { site } from "../site";
 import { reservationIcs } from "./calendar";
-import { bookingAdminRecipients, resolveAffiliate } from "./affiliates-wp";
+import {
+  bookingAdminRecipients,
+  internalOperationalRecipients,
+  isUwtAdminEmail,
+  resolveAffiliate,
+  uwtAdminRecipients,
+} from "./affiliates-wp";
 import { isTourClosed } from "./scheduling";
 import { pragueLocal } from "./time";
 import {
@@ -149,7 +155,12 @@ function cantidadNinos(b: Reservation) {
   }
   return { cantidad: String(cantidad), ninos: String(ninos) };
 }
-export function notification(s: PlatformState, b: Reservation, kind: string) {
+export function notification(
+  s: PlatformState,
+  b: Reservation,
+  kind: string,
+  options?: { customerOnly?: boolean },
+) {
   const settings = normalizeSettings(s.settings);
   s.settings = settings;
   const { tour, slot } = slotFor(s, b);
@@ -299,44 +310,100 @@ export function notification(s: PlatformState, b: Reservation, kind: string) {
     runAt: new Date().toISOString(),
   });
   const adminTemplate = settings.emailTemplates.admin;
-  const adminTo = adminTemplate.recipients?.join(",") || bookingAdminRecipients(process.env.UWT_BOOKING_EMAILS);
-  const cancelAdminTo = settings.emailTemplates.adminCancelled.recipients?.join(",") || bookingAdminRecipients();
-  if (adminTo &&
-      (kind === "Ricevuta" || kind === "Confermata") &&
-      !s.jobs.some((job) => job.bookingPnr === b.pnr && job.key.startsWith("email-admin:") && /:(Ricevuta|Confermata):/.test(job.key))) {
+  const uwtTo = uwtAdminRecipients(adminTemplate.recipients?.join(","));
+  const internalTemplate = settings.emailTemplates.internal;
+  const internalTo = internalOperationalRecipients(
+    internalTemplate?.recipients?.join(","),
+  );
+  const cancelTemplate = settings.emailTemplates.adminCancelled;
+  const cancelInternalTo = internalOperationalRecipients(
+    cancelTemplate.recipients?.join(",") || internalTemplate?.recipients?.join(","),
+  );
+
+  // Regola § 2.3: Admin UWT (admin@unitedworldtours.eu) riceve email SOLO alla prima conferma.
+  // Mai su stato Prenotato (Ricevuta), mai su modifiche, mai su cancellazioni, mai su cambi pagamento.
+  if (
+    !options?.customerOnly &&
+    uwtTo &&
+    kind === "Confermata" &&
+    !s.jobs.some(
+      (job) =>
+        job.bookingPnr === b.pnr &&
+        job.key.startsWith("email-admin:") &&
+        /:(Confermata):/.test(job.key),
+    )
+  ) {
     enqueue(s, {
       key: `email-admin:${b.pnr}:${kind}:${randomUUID()}`,
       type: "email",
       bookingPnr: b.pnr,
-      to: adminTo,
+      to: uwtTo,
       ...renderUwtBookingEmail(adminTemplate, { ...vars, note: b.notes }),
       runAt: new Date().toISOString(),
     });
-  } else if (
-    cancelAdminTo &&
+  }
+
+  // Regola § 2.3 & § 2.4: La nostra email operativa interna riceve conferme, modifiche e cancellazioni
+  // (mai su stato Prenotato iniziale, mai su notifiche solo-cliente come il cambio stato pagamento).
+  if (!options?.customerOnly && internalTo && internalTemplate) {
+    if (kind === "Confermata" || kind === "Modificata") {
+      const internalVars = {
+        ...vars,
+        dettagli:
+          kind === "Confermata"
+            ? "Prenotazione confermata dal cliente."
+            : "Modifica effettuata dal cliente (data/orario o dati).",
+      };
+      const internalHtmlVars = {
+        ...htmlVars,
+        dettagli: escapeHtml(internalVars.dettagli),
+      };
+      enqueue(s, {
+        key: `email-internal:${b.pnr}:${kind}:${randomUUID()}`,
+        type: "email",
+        bookingPnr: b.pnr,
+        to: internalTo,
+        from: internalTemplate.from,
+        subject: renderEmailTemplate(internalTemplate.subject, internalVars),
+        text: renderEmailTemplate(internalTemplate.text, internalVars),
+        html: renderEmailTemplate(internalTemplate.html, internalHtmlVars),
+        runAt: new Date().toISOString(),
+      });
+    }
+  }
+
+  if (
+    !options?.customerOnly &&
+    cancelInternalTo &&
     (kind === "Cancellata" || kind === "Cancellata e rimborso richiesto")
   ) {
-    const cancelAdminSubject = `Cancellazione freetourpraga.com italiano · ${b.pnr}`;
-    const cancelAdminText = renderEmailTemplate(
-      [
-        `Cancellazione: ${kind}`,
-        adminTemplate.text,
-        `Nota: oggetto «${cancelAdminSubject}» (diverso da conferma UWT).`,
-      ].join("\n\n"),
-      vars,
-    );
-    const cancelTemplate = settings.emailTemplates.adminCancelled;
-    enqueue(s, {
-      key: `email-admin:${b.pnr}:${kind}:${randomUUID()}`,
-      type: "email",
-      bookingPnr: b.pnr,
-      to: cancelAdminTo,
-      from: cancelTemplate.from,
-      subject: renderEmailTemplate(cancelTemplate.subject, vars),
-      text: renderEmailTemplate(cancelTemplate.text, { ...vars, dettagli: cancelAdminText }),
-      html: renderEmailTemplate(cancelTemplate.html, { ...htmlVars, dettagli: escapeHtml(cancelAdminText) }),
-      runAt: new Date().toISOString(),
-    });
+    const safeCancelTo = cancelInternalTo
+      .split(",")
+      .map((a) => a.trim())
+      .filter((a) => a && !isUwtAdminEmail(a))
+      .join(", ");
+    if (safeCancelTo) {
+      const cancelAdminSubject = `Cancellazione freetourpraga.com italiano · ${b.pnr}`;
+      const cancelAdminText = renderEmailTemplate(
+        [
+          `Cancellazione: ${kind}`,
+          adminTemplate.text,
+          `Nota: oggetto «${cancelAdminSubject}» (solo email interna, escluso UWT).`,
+        ].join("\n\n"),
+        vars,
+      );
+      enqueue(s, {
+        key: `email-internal-cancel:${b.pnr}:${kind}:${randomUUID()}`,
+        type: "email",
+        bookingPnr: b.pnr,
+        to: safeCancelTo,
+        from: cancelTemplate.from,
+        subject: renderEmailTemplate(cancelTemplate.subject, vars),
+        text: renderEmailTemplate(cancelTemplate.text, { ...vars, dettagli: cancelAdminText }),
+        html: renderEmailTemplate(cancelTemplate.html, { ...htmlVars, dettagli: escapeHtml(cancelAdminText) }),
+        runAt: new Date().toISOString(),
+      });
+    }
   }
   for (const j of s.jobs) {
     if (
@@ -364,6 +431,8 @@ export function renderUwtBookingEmail(template: EmailTemplates["admin"], vars: R
     const body = renderEmailTemplate(paragraph, htmlValues).replace(/\n+$/, "").replaceAll("\n", "<br>\n");
     return `<p>${body}</p>`;
   });
+  // NOTE: Quando il team UWT comunicherà il codice/testo identificativo dei pacchetti,
+  // aggiungerlo qui alle email del singolo tour per ordini multi-tour/pacchetto.
   const displayName = `${vars.nome.replace(/\s+/g, " ").trim()}  ${vars.fecha}`.replace(/[\\"]/g, "\\$&");
   return {
     from: `"${displayName}" <${template.from}>`,
@@ -542,6 +611,134 @@ function nextBookingCode(state: PlatformState, tour: PlatformState["tours"][numb
   state.bookingSequence = last + 1;
   return `FTP-${code}-${String(state.bookingSequence).padStart(7, "0")}`;
 }
+/**
+ * Email unica cumulativa inviata ESCLUSIVAMENTE al cliente allo stato iniziale «Prenotato» (§ 2.1).
+ * Nessuna email parte ad admin@unitedworldtours.eu né all'email operativa interna.
+ */
+function sendOrderReceivedEmail(
+  s: PlatformState,
+  order: Order,
+  bookings: Reservation[],
+) {
+  if (!bookings.length) return;
+  const settings = normalizeSettings(s.settings);
+  s.settings = settings;
+  const contact = siteContent(s.siteContent).globals;
+  const first = bookings[0];
+  const hasPaid = bookings.some((b) => b.totalCents > 0);
+  const confirmBase = `${site.url}/prenotazione/confermata?proof=${encodeURIComponent(order.token)}`;
+  const linkUrl = `${confirmBase}&confirm=link`;
+  const officeUrl = `${confirmBase}&confirm=office`;
+  const freeUrl = `${confirmBase}&confirm=free`;
+
+  const noticeText = hasPaid
+    ? "IMPORTANTE: i tour elencati qui sotto NON sono ancora confermati. La conferma avviene solo cliccando uno dei pulsanti di conferma qui sotto e inviando il messaggio WhatsApp."
+    : "IMPORTANTE: il Free Tour elencato qui sotto NON è ancora confermato. La conferma avviene solo cliccando il pulsante «Conferma» qui sotto.";
+
+  const itemTextLines = bookings.map((b) => {
+    const { tour, slot } = slotFor(s, b);
+    const { fecha, hora } = pragueDateParts(slot.startsAt);
+    const people = b.categorySnapshot
+      ? b.categorySnapshot
+          .filter((c) => c.quantity)
+          .map((c) => `${c.quantity} ${c.label}`)
+          .join("; ")
+      : `${b.adults} adulti${b.children ? `, ${b.children} bambini` : ""}${b.infants ? `, ${b.infants} infanti` : ""}`;
+    const price = b.totalCents > 0 ? formatMoney(b.totalCents, b.currency) : "Free Tour";
+    return `- ${tour.title} (${b.pnr})\n  Data: ${fecha} alle ${hora}\n  Partecipanti: ${people}\n  Importo: ${price}\n  Punto d'incontro: ${tour.meetingPoint}, ${tour.meetingAddress}`;
+  });
+
+  const itemHtmlLines = bookings
+    .map((b) => {
+      const { tour, slot } = slotFor(s, b);
+      const { fecha, hora } = pragueDateParts(slot.startsAt);
+      const people = b.categorySnapshot
+        ? b.categorySnapshot
+            .filter((c) => c.quantity)
+            .map((c) => `${c.quantity} ${c.label}`)
+            .join(" · ")
+        : `${b.adults} adulti${b.children ? ` · ${b.children} bambini` : ""}${b.infants ? ` · ${b.infants} infanti` : ""}`;
+      const price = b.totalCents > 0 ? formatMoney(b.totalCents, b.currency) : "Free Tour";
+      return `<li style="margin-bottom:12px"><strong>${escapeHtml(tour.title)}</strong> (${escapeHtml(b.pnr)})<br>${escapeHtml(fecha)} alle ${escapeHtml(hora)} · ${escapeHtml(people)} · <strong>${escapeHtml(price)}</strong><br><span style="color:#43556e;font-size:13px">${escapeHtml(tour.meetingPoint)}, ${escapeHtml(tour.meetingAddress)}</span></li>`;
+    })
+    .join("");
+
+  const totalText = hasPaid
+    ? `\nTotale da saldare: ${formatMoney(order.totalCents, order.currency)}\n`
+    : "";
+  const totalHtml = hasPaid
+    ? `<p style="font-size:16px"><strong>Totale da saldare:</strong> ${escapeHtml(formatMoney(order.totalCents, order.currency))}</p>`
+    : "";
+
+  const actionsText = hasPaid
+    ? [
+        `1) Conferma il/i tour e richiedi link di pagamento su WhatsApp: ${linkUrl}`,
+        `2) Conferma il/i tour e richiedi appuntamento in ufficio: ${officeUrl}`,
+      ].join("\n")
+    : `Conferma il tuo Free Tour: ${freeUrl}`;
+
+  const actionsHtml = hasPaid
+    ? `<div style="margin:20px 0">
+        <p style="margin:0 0 10px"><a href="${escapeHtml(linkUrl)}" style="display:inline-block;padding:12px 18px;background:#e64a19;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:bold">Conferma il/i tour e richiedi link di pagamento su WhatsApp</a></p>
+        <p style="margin:0"><a href="${escapeHtml(officeUrl)}" style="display:inline-block;padding:12px 18px;background:#071a35;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:bold">Conferma il/i tour e richiedi appuntamento in ufficio</a></p>
+      </div>`
+    : `<div style="margin:20px 0">
+        <p style="margin:0"><a href="${escapeHtml(freeUrl)}" style="display:inline-block;padding:12px 22px;background:#e64a19;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:bold">Conferma</a></p>
+      </div>`;
+
+  const pnrList = bookings.map((b) => b.pnr).join(", ");
+  const text = [
+    `Ciao ${first.name},`,
+    "",
+    "Abbiamo ricevuto la tua pre-prenotazione con i seguenti servizi:",
+    "",
+    noticeText,
+    "",
+    itemTextLines.join("\n\n"),
+    totalText,
+    actionsText,
+    "",
+    `Assistenza: ${contact.email}${contact.phone ? ` · ${contact.phone}` : ""}`,
+    settings.emailFooter,
+  ]
+    .filter((line) => line !== undefined)
+    .join("\n");
+
+  const bodyHtml = `
+    <p>Ciao ${escapeHtml(first.name)},</p>
+    <p>Abbiamo ricevuto la tua pre-prenotazione. Ecco il riepilogo completo dei servizi pre-riservati:</p>
+    <div style="margin:16px 0;padding:14px 16px;background:#fff4ed;border-left:4px solid #e64a19;color:#7a271a;font-size:15px">
+      <strong>${escapeHtml(noticeText)}</strong>
+    </div>
+    <ul style="padding-left:18px;margin:16px 0">${itemHtmlLines}</ul>
+    ${totalHtml}
+    ${actionsHtml}
+    <p style="font-size:13px;color:#43556e">Se hai già confermato dalla pagina del sito, non serve cliccare nuovamente.</p>
+  `;
+
+  const layoutVars: Record<string, string> = {
+    brand: contact.brandName || "freetourpraga.com",
+    kind: "ricevuta (da confermare)",
+    pnr: pnrList,
+    firma: settings.emailFooter,
+    telefonoContatto: contact.phone || "",
+  };
+
+  enqueue(s, {
+    key: `email-order-received:${order.id}:${randomUUID()}`,
+    type: "email",
+    bookingPnr: first.pnr,
+    orderId: order.id,
+    to: first.email,
+    from: settings.emailTemplates.received.from,
+    subject: `Prenotazione ricevuta (da confermare) · ${bookings.length === 1 ? first.pnr : `${bookings.length} tour`}`,
+    replyTo: contact.email,
+    text,
+    html: customerEmailLayout(bodyHtml, layoutVars, contact.email),
+    runAt: new Date().toISOString(),
+  });
+}
+
 export async function createOrder(
   input: CheckoutInput | z.infer<typeof publicCheckoutSchema>,
   key: string,
@@ -616,6 +813,7 @@ export async function createOrder(
     };
     s.orders.push(order);
     const affiliate = resolveAffiliate(s, input.affiliateCode);
+    const createdBookings: Reservation[] = [];
     for (const item of prices) {
       const { slot, tour } = slotFor(s, item);
       slot.reserved += item.totalGuests;
@@ -665,8 +863,10 @@ export async function createOrder(
       };
       s.bookings.push(b);
       order.pnrs.push(b.pnr);
-      if (!["civitatis", "getyourguide"].includes(source))
-        notification(s, b, "Ricevuta");
+      createdBookings.push(b);
+    }
+    if (!["civitatis", "getyourguide"].includes(source)) {
+      sendOrderReceivedEmail(s, order, createdBookings);
     }
     audit(s, source, "booking.create", order.id);
     return { ...order };
@@ -925,6 +1125,80 @@ function whatsappPayment(state: PlatformState, order: Order) {
   };
 }
 
+function buildOrderConfirmation(s: PlatformState, o: Order, proof: string) {
+  const bookings = o.pnrs.map((p) => {
+    const b = getReservation(s, p, proof);
+    const { tour, slot } = slotFor(s, b);
+    return {
+      pnr: b.pnr,
+      status: b.status,
+      paymentStatus: b.paymentStatus,
+      requestedPaymentMethod: b.requestedPaymentMethod,
+      paidCents: amountPaid(b),
+      minimumContributionCents: b.minimumContributionCents,
+      paymentMethod: b.paymentMethod,
+      paymentInstructions: b.paymentInstructions,
+      adults: b.adults,
+      children: b.children,
+      infants: b.infants,
+      totalCents: b.totalCents,
+      currency: b.currency ?? "EUR",
+      categorySnapshot: b.categorySnapshot,
+      tourTitle: tour.title,
+      isFreeTour: isFreeTour(tour) || b.totalCents === 0,
+      startsAt: slot.startsAt,
+      meetingPoint: tour.meetingPoint,
+      meetingAddress: tour.meetingAddress,
+      mapUrl: meetingMap(tour.meetingAddress, tour.mapUrl).mapUrl,
+      bookingNote:
+        b.bookingNote ?? (isFreeTour(tour) ? freeTourNote(tour) : ""),
+      cancellationNote: cancellationNote(
+        b.policy ?? tour,
+        normalizeSettings(s.settings),
+      ),
+    };
+  });
+  const active = bookings.filter((b) => b.status !== "cancelled");
+  const hasPending = active.some(
+    (b) => b.status === "pending" || b.status === "awaiting_payment",
+  );
+  const alreadyConfirmed =
+    Boolean(o.confirmedAt) ||
+    (active.length > 0 && active.every((b) => b.status === "confirmed"));
+  const hasPaid = active.some((b) => b.totalCents > 0);
+  const content = siteContent(s.siteContent, s.pages);
+  const contactWhatsapp = contentWhatsapp(
+    content,
+    `Ciao, scrivo per la prenotazione ${o.pnrs.join(", ")} per informazioni o pagamento.`,
+  );
+  return {
+    order: {
+      id: o.id,
+      pnrs: o.pnrs,
+      totalCents: o.totalCents,
+      confirmedAt: o.confirmedAt,
+      requestedPaymentMethod: o.requestedPaymentMethod,
+    },
+    bookings,
+    payment: whatsappPayment(s, o),
+    hasPending,
+    alreadyConfirmed,
+    hasPaid,
+    contactWhatsapp,
+  };
+}
+
+function orderConfirmationValid(s: PlatformState, o: Order) {
+  const maxExpiry = Math.max(
+    new Date(o.createdAt).getTime() + 30 * 86400000,
+    ...o.pnrs.map((p) => {
+      const b = s.bookings.find((x) => x.pnr === p);
+      return b ? Date.parse(b.expiresAt) : 0;
+    }),
+  );
+  return Date.now() <= maxExpiry;
+}
+
 // Anonymous checkout receipt: read-only, proof stays in this browser tab.
 // No customer account, recovery link or booking management endpoint.
 export async function orderConfirmation(proof: string) {
@@ -932,46 +1206,108 @@ export async function orderConfirmation(proof: string) {
     throw new HttpError(404, "Conferma non disponibile");
   const s = await readState();
   const o = s.orders.find((o) => o.token && hash(o.token) === hash(proof));
-  if (!o || Date.now() - new Date(o.createdAt).getTime() > 24 * 3600000)
+  if (!o || !orderConfirmationValid(s, o))
     throw new HttpError(404, "Consulta la conferma ricevuta via email");
-  return {
-    order: {
-      id: o.id,
-      pnrs: o.pnrs,
-      totalCents: o.totalCents,
-    },
-    bookings: o.pnrs.map((p) => {
-      const b = getReservation(s, p, proof);
-      const { tour, slot } = slotFor(s, b);
+  return buildOrderConfirmation(s, o, proof);
+}
+
+/**
+ * Conferma dell'ordine da parte del cliente (da pop-up o da email cumulativa, § 2.2 & § 2.3).
+ * Anti-duplicazione: se già confermato, non invia alcuna email duplicata e ritorna alreadyConfirmed=true.
+ */
+export async function confirmOrder(
+  proof: string,
+  mode: "link" | "office" | "free",
+) {
+  if (!proof || proof.length > 200)
+    throw new HttpError(404, "Conferma non disponibile");
+  return transaction((s) => {
+    const o = s.orders.find((item) => item.token && hash(item.token) === hash(proof));
+    if (!o || !orderConfirmationValid(s, o))
+      throw new HttpError(404, "Link di conferma non valido o scaduto");
+    const active = o.pnrs
+      .map((p) => getReservation(s, p, proof))
+      .filter((b) => b.status !== "cancelled");
+    if (!active.length)
+      throw new HttpError(409, "La prenotazione è stata cancellata.");
+
+    const wasAlreadyConfirmed =
+      Boolean(o.confirmedAt) || active.every((b) => b.status === "confirmed");
+    if (wasAlreadyConfirmed) {
       return {
-        pnr: b.pnr,
-        status: b.status,
-        paymentStatus: b.paymentStatus,
-        paidCents: amountPaid(b),
-        minimumContributionCents: b.minimumContributionCents,
-        paymentMethod: b.paymentMethod,
-        paymentInstructions: b.paymentInstructions,
-        adults: b.adults,
-        children: b.children,
-        infants: b.infants,
-        totalCents: b.totalCents,
-        currency: b.currency ?? "EUR",
-        categorySnapshot: b.categorySnapshot,
-        tourTitle: tour.title,
-        startsAt: slot.startsAt,
-        meetingPoint: tour.meetingPoint,
-        meetingAddress: tour.meetingAddress,
-        mapUrl: meetingMap(tour.meetingAddress, tour.mapUrl).mapUrl,
-        bookingNote:
-          b.bookingNote ?? (isFreeTour(tour) ? freeTourNote(tour) : ""),
-        cancellationNote: cancellationNote(
-          b.policy ?? tour,
-          normalizeSettings(s.settings),
-        ),
+        alreadyConfirmed: true,
+        pnrs: o.pnrs,
+        confirmation: buildOrderConfirmation(s, o, proof),
       };
-    }),
-    payment: whatsappPayment(s, o),
-  };
+    }
+
+    const hasPaid = active.some((b) => b.totalCents > 0);
+    if (hasPaid && mode === "free") {
+      throw new HttpError(
+        400,
+        "Seleziona un metodo di pagamento WhatsApp (link o ufficio) per confermare i tour a pagamento.",
+      );
+    }
+
+    const now = new Date().toISOString();
+    o.confirmedAt = now;
+    if (mode === "link" || mode === "office") {
+      o.requestedPaymentMethod = mode;
+    }
+
+    for (const b of active) {
+      b.status = "confirmed";
+      b.whatsappHold = false;
+      if (mode === "link" || mode === "office") {
+        b.requestedPaymentMethod = mode;
+      }
+      notification(s, b, "Confermata");
+      audit(s, "customer-confirm", "booking.confirm", b.pnr, {
+        after: `Confermato${mode === "link" ? " · Richiesta pagamento con link" : mode === "office" ? " · Richiesta pagamento in ufficio" : " · Free Tour"}`,
+        booking: b.pnr,
+      });
+    }
+
+    return {
+      alreadyConfirmed: false,
+      pnrs: o.pnrs,
+      confirmation: buildOrderConfirmation(s, o, proof),
+    };
+  });
+}
+
+/** Ripristino manuale da parte dello staff di una prenotazione cancellata (§ 2.4). */
+export async function restoreReservation(pnr: string, actor: string) {
+  return transaction((s) => {
+    if (!actor) throw new HttpError(401, "Operatore autorizzato richiesto");
+    const b = s.bookings.find((x) => x.pnr === pnr);
+    if (!b) throw new HttpError(404, "Prenotazione non trovata");
+    if (b.status !== "cancelled")
+      throw new HttpError(409, "La prenotazione non è cancellata");
+    const { slot } = slotFor(s, b);
+    if (slot.capacity - slot.reserved < b.totalGuests)
+      throw new HttpError(
+        409,
+        `Posti insufficienti sulla partenza per ripristinare ${b.totalGuests} partecipanti (${Math.max(0, slot.capacity - slot.reserved)} liberi). Aumenta prima la capienza dal Calendario.`,
+      );
+    slot.reserved += b.totalGuests;
+    const order = s.orders.find((item) => item.id === b.orderId);
+    b.status = order?.confirmedAt ? "confirmed" : "pending";
+    delete b.cancellationReason;
+    delete b.refundCents;
+    delete b.refundStatus;
+    if (order) {
+      order.totalCents = s.bookings
+        .filter((item) => item.orderId === order.id && item.status !== "cancelled")
+        .reduce((sum, item) => sum + item.totalCents, 0);
+    }
+    audit(s, actor, "booking.restore", b.pnr, {
+      before: "Cancellato",
+      after: b.status === "confirmed" ? "Confermato" : "Prenotato",
+      booking: b.pnr,
+    });
+    return b;
+  });
 }
 
 export function requireBookingManagement(

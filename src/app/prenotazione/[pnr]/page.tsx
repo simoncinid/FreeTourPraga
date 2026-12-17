@@ -9,10 +9,23 @@ export default async function Page({
   searchParams,
 }: {
   params: Promise<{ pnr: string }>;
-  searchParams: Promise<{ proof?: string | string[] }>;
+  searchParams: Promise<{
+    proof?: string | string[];
+    confirm?: string | string[];
+  }>;
 }) {
   if ((await params).pnr !== "confermata") notFound();
   const query = await searchParams;
   const proof = typeof query.proof === "string" ? query.proof : "";
-  return <BookingConfirmation initialProof={proof} />;
+  const rawConfirm = typeof query.confirm === "string" ? query.confirm : "";
+  const initialConfirm =
+    rawConfirm === "link" || rawConfirm === "office" || rawConfirm === "free"
+      ? rawConfirm
+      : "";
+  return (
+    <BookingConfirmation
+      initialProof={proof}
+      initialConfirm={initialConfirm}
+    />
+  );
 }

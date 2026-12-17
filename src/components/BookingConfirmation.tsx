@@ -7,11 +7,76 @@ import { bookingLabels, bookingState } from "@/lib/platform/booking-states";
 import { formatMoney } from "@/lib/format";
 import type { orderConfirmation } from "@/lib/platform/booking";
 type Receipt = Awaited<ReturnType<typeof orderConfirmation>>;
-const preReservationNote = "I posti sono pre-riservati ma non confermati: la conferma definitiva avviene solo dopo averci contattato su WhatsApp per concordare il pagamento. Fino ad allora i posti restano soggetti a disponibilità.";
-export function BookingConfirmation({ initialProof = "" }: { initialProof?: string }) {
+const paidUnconfirmedNote =
+  "I tour non sono ancora confermati: la conferma avviene solo cliccando uno dei pulsanti qui sotto e inviando il messaggio WhatsApp.";
+const freeUnconfirmedNote =
+  "Il Free Tour non è ancora confermato: la conferma avviene solo cliccando il pulsante «Conferma» qui sotto.";
+const alreadyConfirmedNotice =
+  "I tour sono già confermati. In caso di necessità puoi solo contattarci per richiedere il pagamento o informazioni.";
+
+export function BookingConfirmation({
+  initialProof = "",
+  initialConfirm = "",
+}: {
+  initialProof?: string;
+  initialConfirm?: "" | "link" | "office" | "free";
+}) {
   const [receipt, setReceipt] = useState<Receipt | null>(null),
     [proof, setProof] = useState(""),
-    [message, setMessage] = useState("");
+    [message, setMessage] = useState(""),
+    [confirming, setConfirming] = useState(false),
+    [duplicateNotice, setDuplicateNotice] = useState(false),
+    [confirmedNow, setConfirmedNow] = useState(false),
+    [pendingWaUrl, setPendingWaUrl] = useState("");
+  const autoConfirmDone = useRef(false);
+
+  async function runConfirm(
+    targetProof: string,
+    mode: "link" | "office" | "free",
+    openWhatsapp: boolean,
+  ) {
+    if (confirming) return;
+    setConfirming(true);
+    setMessage("");
+    try {
+      const r = await fetch("/api/platform/confirm", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ proof: targetProof, mode }),
+      });
+      const d = await r.json();
+      if (!r.ok) throw Error(d.error || "Conferma non riuscita");
+      setReceipt(d.confirmation);
+      if (d.alreadyConfirmed) {
+        setDuplicateNotice(true);
+        setConfirmedNow(false);
+        return;
+      }
+      setConfirmedNow(true);
+      setDuplicateNotice(false);
+      if (mode === "link" || mode === "office") {
+        const waUrl =
+          mode === "link"
+            ? d.confirmation?.payment?.card
+            : d.confirmation?.payment?.office;
+        if (waUrl) {
+          setPendingWaUrl(waUrl);
+          if (openWhatsapp) {
+            window.open(waUrl, "_blank", "noopener,noreferrer");
+          }
+        }
+      }
+    } catch (e) {
+      setMessage(
+        e instanceof Error
+          ? e.message
+          : "Impossibile completare la conferma. Riprova.",
+      );
+    } finally {
+      setConfirming(false);
+    }
+  }
+
   useEffect(() => {
     let cancelled = false;
     async function load() {
@@ -34,6 +99,14 @@ export function BookingConfirmation({ initialProof = "" }: { initialProof?: stri
         if (cancelled) return;
         setReceipt(d);
         setProof(receiptProof);
+        if (initialConfirm && !autoConfirmDone.current) {
+          autoConfirmDone.current = true;
+          if (d.alreadyConfirmed) {
+            setDuplicateNotice(true);
+          } else if (d.hasPending) {
+            await runConfirm(receiptProof, initialConfirm, false);
+          }
+        }
       } catch (e) {
         if (!cancelled)
           setMessage(
@@ -47,13 +120,21 @@ export function BookingConfirmation({ initialProof = "" }: { initialProof?: stri
     return () => {
       cancelled = true;
     };
-  }, [initialProof]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialProof, initialConfirm]);
+
   const payment = receipt?.payment;
+  const hasPending = Boolean(receipt?.hasPending);
+  const alreadyConfirmed = Boolean(receipt?.alreadyConfirmed);
+  const hasPaid = Boolean(receipt?.hasPaid);
   const paymentDialog = useRef<HTMLDialogElement>(null);
+
   useEffect(() => {
-    if (payment && !paymentDialog.current?.open)
+    if (receipt && hasPending && !paymentDialog.current?.open) {
       paymentDialog.current?.showModal();
-  }, [payment]);
+    }
+  }, [receipt, hasPending]);
+
   const cancelled = receipt?.bookings.every((b) => b.status === "cancelled");
   return (
     <section
@@ -65,7 +146,8 @@ export function BookingConfirmation({ initialProof = "" }: { initialProof?: stri
           <p className="micro-label text-primary">Il tuo viaggio a Praga</p>
           {receipt &&
             receipt.bookings.length > 0 &&
-            receipt.bookings.every((b) => b.status === "confirmed") && (
+            alreadyConfirmed &&
+            !cancelled && (
               <CheckCircle2
                 size={34}
                 className={`${ui.confirmationCheck} mt-5 text-success`}
@@ -77,23 +159,43 @@ export function BookingConfirmation({ initialProof = "" }: { initialProof?: stri
               ? "La tua prenotazione."
               : cancelled
                 ? "Prenotazione non attiva."
-                : payment
-                  ? "Prenotazione in attesa di pagamento"
-                  : "Grazie per aver scelto i nostri tour."}
+                : hasPending
+                  ? "Prenotazione da confermare"
+                  : "Prenotazione confermata."}
           </h1>
-          {payment ? (
+
+          {duplicateNotice && (
+            <p
+              role="status"
+              className="card mb-5 p-4 text-sm font-medium"
+              data-testid="already-confirmed-notice"
+            >
+              {alreadyConfirmedNotice}
+            </p>
+          )}
+
+          {confirmedNow && !duplicateNotice && (
+            <p
+              role="status"
+              className="card mb-5 p-4 text-sm font-medium"
+              data-testid="confirmed-success-notice"
+            >
+              Conferma registrata! Ti abbiamo inviato le email di conferma per
+              ogni singolo tour.
+            </p>
+          )}
+
+          {hasPending && !cancelled ? (
             <>
-              <p className="mb-5">
-                {payment.expiresAt
-                  ? "I posti per i tour a pagamento sono riservati temporaneamente. Riceverai una conferma per ogni tour dopo la registrazione del saldo."
-                  : preReservationNote}
+              <p className="mb-5 font-medium">
+                {hasPaid ? paidUnconfirmedNote : freeUnconfirmedNote}
               </p>
               <button
                 type="button"
                 className="button-primary"
                 onClick={() => paymentDialog.current?.showModal()}
               >
-                Opzioni di pagamento
+                {hasPaid ? "Conferma e scegli il pagamento" : "Conferma il tour"}
               </button>
               <dialog
                 ref={paymentDialog}
@@ -110,49 +212,87 @@ export function BookingConfirmation({ initialProof = "" }: { initialProof?: stri
                 </button>
                 <div className={ui.paymentDialogBody}>
                   <h2 className="display-md" id="payment-title">
-                    Completa il pagamento
+                    {hasPaid
+                      ? "Conferma i tour e scegli il pagamento"
+                      : "Conferma il tuo Free Tour"}
                   </h2>
-                  <p>
-                    Totale da saldare <strong>{payment.amount}</strong>.
+                  {hasPaid && payment && (
+                    <p>
+                      Totale da saldare <strong>{payment.amount}</strong>.
+                    </p>
+                  )}
+                  <p className="text-sm font-medium">
+                    {hasPaid ? paidUnconfirmedNote : freeUnconfirmedNote}
                   </p>
-                  <p className="text-sm">
-                    {payment.expiresAt
-                      ? `I posti sono riservati fino al ${new Date(payment.expiresAt).toLocaleString("it-IT", {
-                          timeZone: "Europe/Prague",
-                          dateStyle: "short",
-                          timeStyle: "short",
-                        })} (ora di Praga).`
-                      : preReservationNote}
-                  </p>
-                  <a
-                    className="button-primary"
-                    href={payment.card}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    Richiedi un link per pagare con carta su WhatsApp
-                  </a>
-                  <a
-                    className="button-secondary"
-                    href={payment.office}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    Prenota su WhatsApp il pagamento in ufficio
-                  </a>
-                  <p className="text-sm">
-                    Per pagare in ufficio, scrivici su WhatsApp almeno 24 ore
-                    prima per concordare l’orario di arrivo.
-                  </p>
+                  {hasPaid ? (
+                    <>
+                      <button
+                        type="button"
+                        className="button-primary"
+                        disabled={confirming}
+                        onClick={() => void runConfirm(proof, "link", true)}
+                      >
+                        {confirming
+                          ? "Conferma in corso…"
+                          : "Conferma il/i tour e richiedi link di pagamento su WhatsApp"}
+                      </button>
+                      <button
+                        type="button"
+                        className="button-secondary"
+                        disabled={confirming}
+                        onClick={() => void runConfirm(proof, "office", true)}
+                      >
+                        {confirming
+                          ? "Conferma in corso…"
+                          : "Conferma il/i tour e richiedi appuntamento in ufficio"}
+                      </button>
+                      <p className="text-sm">
+                        Per pagare in ufficio, scrivici su WhatsApp almeno 24 ore
+                        prima per concordare l’orario di arrivo.
+                      </p>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      className="button-primary"
+                      disabled={confirming}
+                      onClick={() => void runConfirm(proof, "free", false)}
+                    >
+                      {confirming ? "Conferma in corso…" : "Conferma"}
+                    </button>
+                  )}
                 </div>
               </dialog>
             </>
           ) : (
             receipt &&
             !cancelled && (
-              <p className="mb-5">
-                Riceverai un’email di conferma con i dettagli di ciascun tour.
-              </p>
+              <div className="mb-5 grid gap-3">
+                <p>
+                  Riceverai un’email di conferma separata per ciascun tour con
+                  tutti i dettagli operativi.
+                </p>
+                {pendingWaUrl && (
+                  <a
+                    className="button-primary"
+                    href={pendingWaUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    Apri WhatsApp per inviare il messaggio
+                  </a>
+                )}
+                {!pendingWaUrl && receipt.contactWhatsapp && (
+                  <a
+                    className="button-secondary"
+                    href={receipt.contactWhatsapp}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    Contattaci su WhatsApp per pagamento o informazioni
+                  </a>
+                )}
+              </div>
             )
           )}
         </div>

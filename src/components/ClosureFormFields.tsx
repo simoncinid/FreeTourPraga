@@ -179,12 +179,18 @@ export function ClosureFormFields({
   knownTimes = [],
   pickedDates,
   error,
+  showTimes = true,
+  timesLabel = "Orari da chiudere",
+  showRepeat = true,
 }: {
   draft: ClosureDraft;
   onChange: (next: ClosureDraft) => void;
   knownTimes?: string[];
   pickedDates?: string[];
   error?: string;
+  showTimes?: boolean;
+  timesLabel?: string;
+  showRepeat?: boolean;
 }) {
   const update = (patch: Partial<ClosureDraft>) =>
     onChange({ ...draft, ...patch });
@@ -332,9 +338,10 @@ export function ClosureFormFields({
         )}
       </div>
 
+      {showTimes && (
       <div className={css.group}>
-        <span className={css.groupLabel}>Orari da chiudere</span>
-        <div className={css.segmented} role="group" aria-label="Orari da chiudere">
+        <span className={css.groupLabel}>{timesLabel}</span>
+        <div className={css.segmented} role="group" aria-label={timesLabel}>
           <button
             type="button"
             aria-pressed={draft.timeScope === "all"}
@@ -380,8 +387,9 @@ export function ClosureFormFields({
           </>
         )}
       </div>
+      )}
 
-      {draft.mode !== "picked" && (
+      {showRepeat && draft.mode !== "picked" && (
         <div className={css.group}>
           <div className={draft.repeat === "years" ? css.repeatRow : undefined}>
             <label className={css.field}>

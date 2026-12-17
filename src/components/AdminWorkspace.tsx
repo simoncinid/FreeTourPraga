@@ -69,7 +69,14 @@ import { tourCodeSort, tourFilterLabel } from "@/lib/tour-code";
 import { getLastMinuteRules, lastMinutePeriodState, lastMinuteRuleIssue, lastMinuteTourIssue } from "@/lib/platform/last-minute";
 import { pragueLocal } from "@/lib/platform/time";
 import { PriceInput } from "./PriceInput";
-import { amountPaid, bookingLabels, bookingState, paymentLabels, paymentState } from "@/lib/platform/booking-states";
+import {
+  amountPaid,
+  bookingLabels,
+  bookingState,
+  paymentLabels,
+  paymentState,
+  requestedPaymentMethodLabels,
+} from "@/lib/platform/booking-states";
 import { formatMoney } from "@/lib/format";
 import { blockEnterSubmit } from "@/lib/form-guards";
 const loadingSection = () => <p role="status" className="p-4">Caricamento sezione…</p>;
@@ -2485,7 +2492,9 @@ function BookingDetail({
     [children, setChildren] = useState(b.children),
     [infants, setInfants] = useState(b.infants);
   const [status, setStatus] = useState(bookingState(b.status));
-  const [presence, setPresence] = useState<Reservation["presence"]>(b.presence ?? (b.status === "present" || b.status === "no_show" ? b.status : undefined));
+  const [requestedPaymentMethod, setRequestedPaymentMethod] = useState<
+    Reservation["requestedPaymentMethod"]
+  >(b.requestedPaymentMethod);
   const [payment, setPayment] = useState(paymentState(b));
   const [paidCents, setPaidCents] = useState(amountPaid(b));
   const [manualTotal, setManualTotal] = useState(b.manualTotalCents);
@@ -2698,10 +2707,39 @@ function BookingDetail({
             <div><dt>Già pagato</dt><dd>{formatMoney(amountPaid(b), b.currency)}</dd></div>
             <div><dt>{amountPaid(b) > b.totalCents ? "Eccedenza incassata" : "Residuo da pagare"}</dt><dd>{formatMoney(Math.abs(b.totalCents - amountPaid(b)), b.currency)}</dd></div>
           </dl>
-          <div className="flex gap-3">
+          <div className="flex flex-wrap gap-3">
             <Chip value={bookingState(b.status)} />
             <Chip value={paymentState(b)} label={paymentLabels[paymentState(b)]} />
+            {b.requestedPaymentMethod && (
+              <Chip
+                value="pending"
+                label={requestedPaymentMethodLabels[b.requestedPaymentMethod]}
+              />
+            )}
           </div>
+          {b.status === "cancelled" && (
+            <div className="flex flex-wrap items-center gap-3 pt-2">
+              <button
+                type="button"
+                className="button-primary"
+                disabled={busy}
+                onClick={async () => {
+                  const restored = (await save({
+                    pnr: b.pnr,
+                    action: "restore",
+                  })) as Reservation | null;
+                  if (restored) {
+                    setStatus(bookingState(restored.status));
+                  }
+                }}
+              >
+                Ripristina prenotazione
+              </button>
+              <span className="text-sm">
+                Ripristina manualmente questa prenotazione se è stata cancellata per errore.
+              </span>
+            </div>
+          )}
         </div>
         {editCustomer && (
           <div className="form-grid">
@@ -2779,14 +2817,24 @@ function BookingDetail({
               ))}
             </select>
           </label>
-          {status === "confirmed" && <label>
-            Presenza al tour
-            <select className="text-input" value={presence ?? ""} onChange={(event) => setPresence(event.target.value as Reservation["presence"] || undefined)}>
-              <option value="">Da registrare</option>
-              <option value="present">Presente</option>
-              <option value="no_show">Assente</option>
+          <label>
+            Metodo pagamento richiesto
+            <select
+              className="text-input"
+              aria-label="Metodo pagamento richiesto"
+              value={requestedPaymentMethod ?? ""}
+              onChange={(event) =>
+                setRequestedPaymentMethod(
+                  (event.target.value as Reservation["requestedPaymentMethod"]) ||
+                    undefined,
+                )
+              }
+            >
+              <option value="">Non specificato</option>
+              <option value="office">Richiesta pagamento in ufficio</option>
+              <option value="link">Richiesta pagamento con link</option>
             </select>
-          </label>}
+          </label>
           <label>
             Stato pagamento
             <select className="text-input" value={payment} onChange={(event) => setPayment(event.target.value as typeof payment)}>
@@ -2796,8 +2844,8 @@ function BookingDetail({
           {payment === "partially_paid" && <label>Somma già pagata ({b.currency ?? "EUR"})
             <PriceInput cents={paidCents} onChange={(value) => setPaidCents(value ?? 0)} />
           </label>}
-          <label>Prezzo concordato
-            <PriceInput optional cents={manualTotal} placeholder="Usa il prezzo calcolato" onChange={setManualTotal} />
+          <label>Prezzo concordato / Totale ({b.currency ?? "EUR"})
+            <PriceInput optional cents={manualTotal} placeholder={`Auto: ${formatMoney(b.subtotalCents - b.discountCents, b.currency)}`} onChange={setManualTotal} />
           </label>
         </fieldset>
         <ChangeHistory
@@ -2816,15 +2864,18 @@ function BookingDetail({
                 ...(name !== b.name ? { name } : {}),
                 ...(email !== b.email ? { email } : {}),
                 ...(phone !== b.phone ? { phone } : {}),
-                presence: status === "confirmed" ? presence ?? null : undefined,
+                requestedPaymentMethod: requestedPaymentMethod ?? null,
                 ...(b.categorySnapshot ? { quantities } : { adults, children, infants }),
                 manualTotalCents: manualTotal ?? null,
                 ...(payment !== paymentState(b) || (payment === "partially_paid" && paidCents !== amountPaid(b))
                   ? { paymentStatus: payment, paidCents } : {}),
               }) as Reservation | null;
               if (result) {
+                setStatus(bookingState(result.status));
+                setRequestedPaymentMethod(result.requestedPaymentMethod);
                 setPayment(paymentState(result));
                 setPaidCents(amountPaid(result));
+                setManualTotal(result.manualTotalCents);
                 setNotify(false);
               }
             }}

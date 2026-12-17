@@ -12,6 +12,11 @@ export function richHasText(value?: string | null) {
   );
 }
 
+/** True when HTML contains visible text or inline images. */
+export function richHasContent(value?: string | null) {
+  return richHasText(value) || Boolean(value && /<img\b/i.test(value));
+}
+
 /** Prefer rich HTML when it has visible text; otherwise plain. */
 export function richOrPlain(html?: string | null, plain?: string | null) {
   return richHasText(html) ? String(html) : plain || "";
