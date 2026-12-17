@@ -2837,11 +2837,26 @@ function BookingDetail({
           </label>
           <label>
             Stato pagamento
-            <select className="text-input" value={payment} onChange={(event) => setPayment(event.target.value as typeof payment)}>
+            <select
+              className="text-input"
+              value={payment}
+              onChange={(event) => {
+                const next = event.target.value as typeof payment;
+                setPayment(next);
+                if (next === "pending") {
+                  setPaidCents(0);
+                } else if (
+                  (next === "paid_office" || next === "paid_link") &&
+                  paidCents === 0
+                ) {
+                  setPaidCents(manualTotal ?? b.totalCents);
+                }
+              }}
+            >
               {Object.entries(paymentLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
             </select>
           </label>
-          {payment === "partially_paid" && <label>Somma già pagata ({b.currency ?? "EUR"})
+          {payment !== "pending" && <label>Già pagato ({b.currency ?? "EUR"})
             <PriceInput cents={paidCents} onChange={(value) => setPaidCents(value ?? 0)} />
           </label>}
           <label>Prezzo concordato / Totale ({b.currency ?? "EUR"})
@@ -2867,7 +2882,7 @@ function BookingDetail({
                 requestedPaymentMethod: requestedPaymentMethod ?? null,
                 ...(b.categorySnapshot ? { quantities } : { adults, children, infants }),
                 manualTotalCents: manualTotal ?? null,
-                ...(payment !== paymentState(b) || (payment === "partially_paid" && paidCents !== amountPaid(b))
+                ...(payment !== paymentState(b) || paidCents !== amountPaid(b)
                   ? { paymentStatus: payment, paidCents } : {}),
               }) as Reservation | null;
               if (result) {

@@ -189,10 +189,14 @@ export function notification(
         : b.refundCents
           ? "Prenotazione cancellata. Il team gestirà il rimborso previsto."
           : "Prenotazione cancellata: nessun pagamento da effettuare."
+      : b.paymentStatus === "paid_office"
+        ? `Tour confermato e pagato in ufficio (${formatMoney(amountPaid(b), b.currency)}).`
+      : b.paymentStatus === "paid_link"
+        ? `Tour confermato e pagato online con link (${formatMoney(amountPaid(b), b.currency)}).`
       : fullyPaid(b)
-        ? "Pagamento ricevuto."
+        ? `Tour confermato e pagato (${formatMoney(amountPaid(b), b.currency)}).`
         : amountPaid(b) > 0
-          ? `Acconto ricevuto: ${formatMoney(amountPaid(b), b.currency)}. Saldo: ${formatMoney(Math.max(0, b.totalCents - amountPaid(b)), b.currency)}.`
+          ? `Acconto ricevuto: ${formatMoney(amountPaid(b), b.currency)}. Saldo residuo: ${formatMoney(Math.max(0, b.totalCents - amountPaid(b)), b.currency)}.`
         : b.minimumContributionCents
           ? "Prenotazione senza pagamento online."
         : b.totalCents === 0
@@ -265,8 +269,11 @@ export function notification(
         : escapeHtml(v),
     ]),
   );
+  const isPaymentNotice = kind === "Pagamento";
+  const isFullPayment = isPaymentNotice && fullyPaid(b);
   const template = customerTemplateForKind(settings.emailTemplates, kind);
   const customerVars = { ...vars, affiliate: "", afiliado: "" };
+  let subject = renderEmailTemplate(template.subject, customerVars);
   let text = renderEmailTemplate(
     template.text.replaceAll("EUR {totale}", "{totale}"),
     customerVars,
@@ -275,6 +282,75 @@ export function notification(
     template.html.replaceAll("EUR {totale}", "{totale}"),
     customerVars,
   );
+  const layoutKind = isPaymentNotice
+    ? isFullPayment
+      ? "confermata e pagata"
+      : "con acconto registrato"
+    : kind;
+  if (isPaymentNotice) {
+    const paidFormatted = formatMoney(amountPaid(b), b.currency);
+    const remainingFormatted = formatMoney(
+      Math.max(0, b.totalCents - amountPaid(b)),
+      b.currency,
+    );
+    const statusHeading = isFullPayment
+      ? "Tour confermato e pagato"
+      : "Acconto registrato";
+    const statusDetails = isFullPayment
+      ? `${paymentLine} Residuo da pagare: ${remainingFormatted}.`
+      : `Pagamento parziale registrato. Già pagato: ${paidFormatted} · Residuo da pagare: ${remainingFormatted}.`;
+    subject = isFullPayment
+      ? `Tour confermato e pagato · ${b.pnr} · ${tour.title}`
+      : `Acconto registrato · ${b.pnr} · ${tour.title}`;
+    text = [
+      `Ciao ${b.name},`,
+      "",
+      statusHeading.toUpperCase(),
+      statusDetails,
+      "",
+      `- Tour: ${tour.title}`,
+      `- Data del tour: ${fecha}`,
+      `- Ora: ${hora}`,
+      `- Persone: ${vars.persone}`,
+      `- Totale: ${vars.totale}`,
+      `- Già pagato: ${paidFormatted}`,
+      `- Residuo da pagare: ${remainingFormatted}`,
+      `- Riferimento: ${b.pnr}`,
+      "",
+      `Punto d'incontro: ${tour.meetingPoint}, ${tour.meetingAddress}`,
+      `Mappa: ${tour.mapUrl}`,
+      "",
+      vars.cancellazione,
+      "",
+      `Gestisci modifica o cancellazione: ${manageUrl}`,
+      whatsappModifica ? `Richiedi modifica o annullo su WhatsApp: ${whatsappModifica}` : "",
+      `Aggiungi al calendario: ${calendarUrl}`,
+      `Assistenza: ${vars.assistenza}`,
+      settings.emailFooter,
+    ]
+      .filter(Boolean)
+      .join("\n");
+    html = `<div style="font-family:arial,sans-serif;margin:5px;color:#3c3c3c">
+<div style="margin:0 0 16px;padding:14px 16px;background:#ecfdf3;border-left:4px solid #15803d;color:#14532d">
+  <strong>${escapeHtml(statusHeading)}</strong><br/>
+  <span>${escapeHtml(statusDetails)}</span>
+</div>
+<h3 style="background-color:#167895;color:#ffffff;padding:5px">Dettagli della prenotazione · ${escapeHtml(b.pnr)}</h3>
+<ul>
+<li style="margin-bottom:8px"><b>Nome:</b> ${escapeHtml(b.name)}</li>
+<li style="margin-bottom:8px"><b>Tour:</b> ${escapeHtml(tour.title)}</li>
+<li style="margin-bottom:8px"><b>Data del tour:</b> ${escapeHtml(fecha)}</li>
+<li style="margin-bottom:8px"><b>Ora:</b> ${escapeHtml(hora)}</li>
+<li style="margin-bottom:8px"><b>Persone:</b> ${escapeHtml(vars.persone)}</li>
+<li style="margin-bottom:8px"><b>Totale:</b> ${escapeHtml(vars.totale)}</li>
+<li style="margin-bottom:8px"><b>Già pagato:</b> ${escapeHtml(paidFormatted)}</li>
+<li style="margin-bottom:8px"><b>Residuo da pagare:</b> ${escapeHtml(remainingFormatted)}</li>
+</ul>
+<p>${escapeHtml(tour.meetingPoint)} · ${escapeHtml(tour.meetingAddress)}<br/><a href="${escapeHtml(tour.mapUrl)}">Mappa »</a></p>
+<p>${escapeHtml(vars.cancellazione)}</p>
+<p><a href="${escapeHtml(manageUrl)}">Gestisci modifica o cancellazione</a> · ${whatsappModifica ? `<a href="${escapeHtml(whatsappModifica)}">Richiedi modifica o annullo su WhatsApp</a> · ` : ""}<a href="${escapeHtml(calendarUrl)}">Aggiungi al calendario</a></p>
+</div>`;
+  }
   if (!paymentUrl) {
     text = text
       .replace(/\n?Riapri la scelta del pagamento:\s*\n?/g, "\n")
@@ -302,10 +378,10 @@ export function notification(
     to: b.email,
     from: template.from,
     bcc: template.recipients?.filter((address) => address.toLowerCase() !== b.email.toLowerCase()).join(","),
-    subject: renderEmailTemplate(template.subject, customerVars),
+    subject,
     replyTo: contact.email,
     text,
-    html: customerEmailLayout(html, vars, contact.email),
+    html: customerEmailLayout(html, { ...vars, kind: layoutKind }, contact.email),
     calendar: reservationIcs(s, b),
     runAt: new Date().toISOString(),
   });

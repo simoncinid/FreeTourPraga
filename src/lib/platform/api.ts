@@ -984,14 +984,26 @@ export async function platformApi(request: Request, path: string[]) {
               b.paidCents = payment === "partially_paid"
                 ? body.paidCents
                 : payment === "paid_office" || payment === "paid_link"
-                  ? b.totalCents
+                  ? (body.paidCents ?? b.totalCents)
                   : 0;
               if (
                 (payment === "paid_office" ||
                   payment === "paid_link" ||
                   payment === "partially_paid") &&
                 (payment !== previousPaymentStatus ||
-                  (payment === "partially_paid" && b.paidCents !== previousPaidCents))
+                  b.paidCents !== previousPaidCents)
+              ) {
+                paymentRecordedEmailNeeded = true;
+              }
+            } else if (
+              body.paidCents !== undefined &&
+              body.paidCents !== previousPaidCents
+            ) {
+              b.paidCents = body.paidCents;
+              if (
+                b.paymentStatus === "paid_office" ||
+                b.paymentStatus === "paid_link" ||
+                b.paymentStatus === "partially_paid"
               ) {
                 paymentRecordedEmailNeeded = true;
               }
@@ -999,7 +1011,7 @@ export async function platformApi(request: Request, path: string[]) {
             if (b.status === "confirmed" && previousStatus !== "confirmed")
               notification(s, b, "Confermata");
             else if (paymentRecordedEmailNeeded)
-              notification(s, b, "Aggiornata", { customerOnly: true });
+              notification(s, b, "Pagamento", { customerOnly: true });
             else if (body.notify || (contactChanged && b.status === "confirmed"))
               notification(s, b, "Aggiornata", { customerOnly: true });
             else if (contactChanged)
