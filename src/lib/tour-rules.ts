@@ -26,20 +26,35 @@ export function tourPrices(
     fixedGroup: group,
   };
 }
-/** Testo standard usato come default globale e fallback. */
+/** Testo standard usato come default globale e fallback per i tour a pagamento. */
 export const DEFAULT_CANCELLATION_CLAUSE =
   "Cancellazione gratuita fino a 24 ore prima della partenza, con rimborso integrale degli importi pagati. Dopo il termine o in caso di mancata presentazione, non è previsto alcun rimborso.";
+
+/** Testo standard usato come default per i Free Tour. */
+export const DEFAULT_FREE_TOUR_CANCELLATION_CLAUSE =
+  "Cancellazione gratuita fino alla partenza: in caso di imprevisti, ti preghiamo di avvisarci il prima possibile per liberare il posto ad altri partecipanti.\nOfferta consigliata: 10–15 € a persona.";
 
 type CancellationSource = {
   cancellationClause?: string | null;
   refundBands?: Tour["refundBands"];
+  isFreeTour?: boolean;
+  basePriceCents?: number;
 };
 
-/** Tour (se valorizzato) → globale → testo standard. */
+/** Tour (se valorizzato) → globale (o default Free Tour) → testo standard. */
 export function resolveCancellationClause(
   source?: CancellationSource | null,
   settings?: CancellationSource | null,
 ) {
+  const free =
+    source != null &&
+    (source.isFreeTour === true ||
+      (source.isFreeTour === undefined && source.basePriceCents === 0));
+  if (free) {
+    const tourText = source?.cancellationClause?.trim();
+    if (tourText && tourText !== DEFAULT_CANCELLATION_CLAUSE) return tourText;
+    return DEFAULT_FREE_TOUR_CANCELLATION_CLAUSE;
+  }
   const bands = source?.refundBands;
   if (bands) {
     const full = `100% con almeno ${bands.fullHours} ore di anticipo`;

@@ -356,7 +356,7 @@ export function BookingConfirmation({
                   {b.meetingAddress}
                 </p>
                 <p className="text-sm">{b.bookingNote}</p>
-                <p className="text-sm">{b.cancellationNote}</p>
+                <p className="text-sm whitespace-pre-wrap">{b.cancellationNote}</p>
                 <div className={ui.confirmationPair}>
                   <a
                     href={b.mapUrl}
