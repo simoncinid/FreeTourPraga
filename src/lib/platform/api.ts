@@ -274,10 +274,7 @@ export async function platformApi(request: Request, path: string[]) {
       const body = checkoutSchema
         .pick({ items: true, affiliateCode: true, couponCode: true })
         .parse(await jsonBody(request));
-      const s = await transaction((s) => {
-        releaseExpired(s);
-        return s;
-      });
+      const s = await readState();
       return ok({
         items: quote(s, body),
         discountRules: { minimumTours: s.settings.minimumTours, multiTourPercent: s.settings.multiTourPercent },
@@ -815,8 +812,10 @@ export async function platformApi(request: Request, path: string[]) {
               "update",
               "refund-record",
               "settle-order",
+              "mark-all-paid",
               "awaiting-payment",
             ]),
+            pnrs: z.array(z.string()).min(1).max(100).optional(),
             confirmRefund: z.boolean().optional(),
             reason: z.string().max(1000).optional(),
             slotId: z.string().optional(),
@@ -860,6 +859,40 @@ export async function platformApi(request: Request, path: string[]) {
               return { ok: true };
             }),
           );
+        }
+        if (body.action === "mark-all-paid") {
+          const targetMethod =
+            body.paymentStatus === "paid_office" ? "paid_office" : "paid_link";
+          const targetPnrs = body.pnrs?.length ? body.pnrs : [body.pnr];
+          const updatedPnrs = await transaction((s) => {
+            const changed: string[] = [];
+            for (const pnr of targetPnrs) {
+              const target = s.bookings.find((item) => item.pnr === pnr);
+              if (!target || target.status === "cancelled" || target.totalCents <= 0)
+                continue;
+              if (fullyPaid(target)) continue;
+              target.paymentStatus = targetMethod;
+              target.paidVia = targetMethod;
+              target.paidCents = target.totalCents;
+              if (target.status === "pending" || target.status === "awaiting_payment") {
+                target.status = "confirmed";
+                target.whatsappHold = false;
+              }
+              notification(s, target, "Pagamento", { customerOnly: true });
+              audit(s, user.email, "booking.bulk_paid", target.pnr, {
+                after: `${paymentLabels[targetMethod]} · ${formatMoney(target.totalCents, target.currency)}`,
+                booking: target.pnr,
+              });
+              changed.push(target.pnr);
+            }
+            return changed;
+          });
+          if (updatedPnrs.length) {
+            after(async () => {
+              await runJobs(updatedPnrs);
+            });
+          }
+          return ok({ ok: true, count: updatedPnrs.length });
         }
         if (body.action === "settle-order") {
           return ok(await transaction((s) => {

@@ -57,7 +57,14 @@ export function ReservationFlow({ mode }: { mode: "cart" | "checkout" }) {
       lastMinuteApplied?: boolean;
       coupon?: { code: string };
     }[];
-  } | null>(null);
+  } | null>(() => {
+    if (typeof window === "undefined") return null;
+    try {
+      return JSON.parse(sessionStorage.getItem("ftp-quote-cache") || "null");
+    } catch {
+      return null;
+    }
+  });
   const key = useRef("");
   const payloadItems = items.map((i) => ({
     tourSlug: i.tourSlug,
@@ -87,7 +94,13 @@ export function ReservationFlow({ mode }: { mode: "cart" | "checkout" }) {
         const d = await r.json();
         if (!r.ok) throw Error(d.error);
         if (abort.signal.aborted) return;
-        setQuote({ key: quoteKey, items: d.items, discountRules: d.discountRules });
+        const nextQuote = { key: quoteKey, items: d.items, discountRules: d.discountRules };
+        setQuote(nextQuote);
+        try {
+          sessionStorage.setItem("ftp-quote-cache", JSON.stringify(nextQuote));
+        } catch {
+          // Ignore storage quota errors.
+        }
         setQuoteError(null);
       })
       .catch((e) => {

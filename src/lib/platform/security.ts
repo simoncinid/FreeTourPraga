@@ -86,6 +86,8 @@ export function checkOrigin(request: Request) {
       throw new HttpError(403, "Origine non autorizzata");
   }
 }
+const memoryRateLimits = new Map<string, { count: number; resetAt: number }>();
+
 export async function rateLimit(request: Request, bucket: string, max = 30) {
   // In production trust only headers supplied and overwritten by the hosting proxy.
   const ip =
@@ -93,6 +95,23 @@ export async function rateLimit(request: Request, bucket: string, max = 30) {
     request.headers.get("x-forwarded-for")?.split(",")[0] ||
     "local";
   const key = hash(`${bucket}:${ip}`);
+  if (bucket === "quote") {
+    const now = Date.now();
+    const existing = memoryRateLimits.get(key);
+    const current = !existing || existing.resetAt < now
+      ? { count: 0, resetAt: now + 60000 }
+      : existing;
+    current.count += 1;
+    memoryRateLimits.set(key, current);
+    if (memoryRateLimits.size > 2000) {
+      for (const [k, v] of memoryRateLimits) {
+        if (v.resetAt < now) memoryRateLimits.delete(k);
+      }
+    }
+    if (current.count > max)
+      throw new HttpError(429, "Troppe richieste. Riprova tra un minuto.");
+    return;
+  }
   function countAttempt(limits: Record<string, { count: number; resetAt: number }>) {
     const now = Date.now();
     for (const [k, v] of Object.entries(limits))

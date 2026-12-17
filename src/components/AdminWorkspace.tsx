@@ -1667,7 +1667,7 @@ export function AdminWorkspace() {
                       const sameEmail = entry.email.trim() && entry.email.trim().toLowerCase() === booking.email.trim().toLowerCase();
                       const samePhone = entry.phone.trim() && entry.phone.replace(/[^+\d]/g, "") === booking.phone.replace(/[^+\d]/g, "");
                       if (!departure || entry.pnr === booking.pnr || (!sameEmail && !samePhone)) return [];
-                      return [{ pnr: entry.pnr, title: data.tours.find((tour) => tour.slug === entry.tourSlug)?.title ?? entry.tourSlug, startsAt: departure.startsAt, status: entry.status }];
+                      return [{ pnr: entry.pnr, title: data.tours.find((tour) => tour.slug === entry.tourSlug)?.title ?? entry.tourSlug, startsAt: departure.startsAt, status: entry.status, booking: entry }];
                     })}
                     tour={data.tours.find((t) => t.slug === booking.tourSlug)!}
                     busy={busy}
@@ -2454,7 +2454,184 @@ function BookingSales({ bookings }: { bookings: Reservation[] }) {
   );
 }
 
-type CustomerBooking = { pnr: string; title: string; startsAt: string; status: Reservation["status"] };
+type CustomerBooking = {
+  pnr: string;
+  title: string;
+  startsAt: string;
+  status: Reservation["status"];
+  booking: Reservation;
+};
+
+function CustomerBookingRowEditor({
+  entry,
+  busy,
+  save,
+}: {
+  entry: CustomerBooking;
+  busy: boolean;
+  save: (b: unknown) => Promise<unknown>;
+}) {
+  const r = entry.booking;
+  const [status, setStatus] = useState(bookingState(r.status));
+  const [requestedMethod, setRequestedMethod] = useState<
+    Reservation["requestedPaymentMethod"]
+  >(r.requestedPaymentMethod);
+  const [payment, setPayment] = useState(paymentState(r));
+  const [paidCents, setPaidCents] = useState(amountPaid(r));
+  const [manualTotal, setManualTotal] = useState(r.manualTotalCents);
+
+  return (
+    <details className="rounded-xl border border-slate-200 bg-white">
+      <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2 px-4 py-3 text-sm font-medium">
+        <div className="grid gap-0.5">
+          <strong>{entry.title}</strong>
+          <span className="text-xs font-normal text-slate-600">
+            {time(entry.startsAt)} · {r.pnr} · {r.totalGuests} partecipanti ·{" "}
+            {formatMoney(r.totalCents, r.currency)}
+          </span>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Chip value={bookingState(r.status)} />
+          <Chip value={paymentState(r)} label={paymentLabels[paymentState(r)]} />
+          <ChevronDown size={15} aria-hidden />
+        </div>
+      </summary>
+      <div className="grid gap-4 border-t border-slate-100 p-4">
+        <dl className="booking-price-breakdown">
+          <div><dt>Totale da pagare</dt><dd>{formatMoney(r.totalCents, r.currency)}</dd></div>
+          <div><dt>Già pagato</dt><dd>{formatMoney(amountPaid(r), r.currency)}</dd></div>
+          <div><dt>Residuo</dt><dd>{formatMoney(Math.max(0, r.totalCents - amountPaid(r)), r.currency)}</dd></div>
+        </dl>
+        {r.status === "cancelled" ? (
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              className="button-primary"
+              disabled={busy}
+              onClick={() => void save({ pnr: r.pnr, action: "restore" })}
+            >
+              Ripristina prenotazione
+            </button>
+            <Link href={`/admin/prenotazioni/${r.pnr}`} className="button-secondary">
+              Apri scheda completa
+            </Link>
+          </div>
+        ) : (
+          <>
+            <div className="form-grid booking-status-row">
+              <label>
+                Stato prenotazione
+                <select
+                  className="text-input"
+                  value={status}
+                  onChange={(e) => setStatus(e.target.value as typeof status)}
+                >
+                  {Object.entries(bookingLabels)
+                    .filter(([k]) => k !== "cancelled")
+                    .map(([k, label]) => (
+                      <option key={k} value={k}>
+                        {label}
+                      </option>
+                    ))}
+                </select>
+              </label>
+              <label>
+                Metodo pagamento richiesto
+                <select
+                  className="text-input"
+                  value={requestedMethod ?? ""}
+                  onChange={(e) =>
+                    setRequestedMethod(
+                      (e.target.value as Reservation["requestedPaymentMethod"]) ||
+                        undefined,
+                    )
+                  }
+                >
+                  <option value="">Non specificato</option>
+                  <option value="office">Richiesta pagamento in ufficio</option>
+                  <option value="link">Richiesta pagamento con link</option>
+                </select>
+              </label>
+              <label>
+                Stato pagamento
+                <select
+                  className="text-input"
+                  value={payment}
+                  onChange={(e) => {
+                    const next = e.target.value as typeof payment;
+                    setPayment(next);
+                    if (next === "pending") setPaidCents(0);
+                    else if (
+                      (next === "paid_office" || next === "paid_link") &&
+                      paidCents === 0
+                    ) {
+                      setPaidCents(manualTotal ?? r.totalCents);
+                    }
+                  }}
+                >
+                  {Object.entries(paymentLabels).map(([k, label]) => (
+                    <option key={k} value={k}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {payment !== "pending" && (
+                <label>
+                  Già pagato ({r.currency ?? "EUR"})
+                  <PriceInput
+                    cents={paidCents}
+                    onChange={(v) => setPaidCents(v ?? 0)}
+                  />
+                </label>
+              )}
+              <label>
+                Prezzo concordato ({r.currency ?? "EUR"})
+                <PriceInput
+                  optional
+                  cents={manualTotal}
+                  placeholder={`Auto: ${formatMoney(r.subtotalCents - r.discountCents, r.currency)}`}
+                  onChange={setManualTotal}
+                />
+              </label>
+            </div>
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                className="button-primary"
+                disabled={busy}
+                onClick={async () => {
+                  const updated = (await save({
+                    pnr: r.pnr,
+                    action: "update",
+                    status,
+                    requestedPaymentMethod: requestedMethod ?? null,
+                    manualTotalCents: manualTotal ?? null,
+                    ...(payment !== paymentState(r) || paidCents !== amountPaid(r)
+                      ? { paymentStatus: payment, paidCents }
+                      : {}),
+                  })) as Reservation | null;
+                  if (updated) {
+                    setStatus(bookingState(updated.status));
+                    setRequestedMethod(updated.requestedPaymentMethod);
+                    setPayment(paymentState(updated));
+                    setPaidCents(amountPaid(updated));
+                    setManualTotal(updated.manualTotalCents);
+                  }
+                }}
+              >
+                Salva modifiche
+              </button>
+              <Link href={`/admin/prenotazioni/${r.pnr}`} className="button-secondary">
+                Apri scheda completa
+              </Link>
+            </div>
+          </>
+        )}
+      </div>
+    </details>
+  );
+}
 
 function BookingDetail({
   booking: b,
@@ -2499,7 +2676,7 @@ function BookingDetail({
   const [paidCents, setPaidCents] = useState(amountPaid(b));
   const [manualTotal, setManualTotal] = useState(b.manualTotalCents);
   const [quantities, setQuantities] = useState(() => Object.fromEntries(b.categorySnapshot?.map((category) => [category.id, category.quantity]) ?? []));
-  const clientHistory = useRef<HTMLDialogElement>(null);
+  const [bulkPayMethod, setBulkPayMethod] = useState<"paid_office" | "paid_link">("paid_link");
   const [historyOpen, setHistoryOpen] = useState(false);
   const [notify, setNotify] = useState(false);
   const [slotId, setSlot] = useState(b.slotId);
@@ -2962,36 +3139,81 @@ function BookingDetail({
             </button>
           </div>
         </details>
-        <button type="button" className="card p-6 booking-client-history-trigger" onClick={() => clientHistory.current?.showModal()}>
-          Storico prenotazioni del cliente <ChevronDown size={16} />
-        </button>
       </aside>
-      <dialog ref={clientHistory} className="booking-client-history" aria-labelledby="booking-client-history-title"
-        onClick={(event) => {
-          if (event.target === event.currentTarget) clientHistory.current?.close();
-        }}>
-        <div>
-          <header className="flex items-center justify-between gap-3">
-            <h2 className="display-md" id="booking-client-history-title">Prenotazioni di {b.name}</h2>
-            <button type="button" className="admin-modal-close" aria-label="Chiudi lo storico" onClick={() => clientHistory.current?.close()}><X size={18} /></button>
-          </header>
-          {(["Future", "Passate"] as const).map((group) => {
-            const upcoming = group === "Future";
-            const rows = customerBookings.filter((entry) => (Date.parse(entry.startsAt) >= now) === upcoming)
-              .sort((a, b) => upcoming ? a.startsAt.localeCompare(b.startsAt) : b.startsAt.localeCompare(a.startsAt));
-            return (
-              <section key={group} className="grid gap-2">
-                <h3 className="font-bold">{group}</h3>
-                {rows.length ? <ul>{rows.map((entry) => (
-                  <li key={entry.pnr}><Link href={`/admin/prenotazioni/${entry.pnr}`} onClick={() => clientHistory.current?.close()}>
-                    <strong>{entry.title}</strong><span>{time(entry.startsAt)} · {entry.pnr} · {bookingLabels[bookingState(entry.status)]}</span>
-                  </Link></li>
-                ))}</ul> : <p>Nessuna prenotazione.</p>}
-              </section>
-            );
-          })}
-        </div>
-      </dialog>
+      {(() => {
+        const allCustomerActiveUnpaid = [
+          ...(b.status !== "cancelled" && b.totalCents > 0 && !["paid", "paid_office", "paid_link"].includes(b.paymentStatus) ? [b] : []),
+          ...customerBookings
+            .map((e) => e.booking)
+            .filter((r) => r.status !== "cancelled" && r.totalCents > 0 && !["paid", "paid_office", "paid_link"].includes(r.paymentStatus)),
+        ];
+        const sortedHistory = [...customerBookings].sort((a, c) =>
+          c.startsAt.localeCompare(a.startsAt),
+        );
+        return (
+          <section
+            className="card grid gap-4 p-6"
+            style={{ gridColumn: "1 / -1" }}
+            aria-label={`Storico prenotazioni di ${b.name}`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2 className="display-md">
+                Storico prenotazioni di {b.name} ({customerBookings.length})
+              </h2>
+            </div>
+            {sortedHistory.length ? (
+              <div className="grid gap-3">
+                {sortedHistory.map((entry) => (
+                  <CustomerBookingRowEditor
+                    key={entry.pnr}
+                    entry={entry}
+                    busy={busy}
+                    save={save}
+                  />
+                ))}
+              </div>
+            ) : (
+              <p className="text-sm text-slate-600">
+                Nessun’altra prenotazione registrata per questo cliente.
+              </p>
+            )}
+            {allCustomerActiveUnpaid.length > 0 && (
+              <div className="flex flex-wrap items-end justify-between gap-3 border-t border-slate-200 pt-4">
+                <label className="grid gap-1 text-sm">
+                  Metodo per pagamento multiplo
+                  <select
+                    className="text-input"
+                    value={bulkPayMethod}
+                    onChange={(e) =>
+                      setBulkPayMethod(
+                        e.target.value as "paid_office" | "paid_link",
+                      )
+                    }
+                  >
+                    <option value="paid_link">Pagato con link</option>
+                    <option value="paid_office">Pagato in ufficio</option>
+                  </select>
+                </label>
+                <button
+                  type="button"
+                  className="button-primary"
+                  disabled={busy}
+                  onClick={() =>
+                    void save({
+                      pnr: b.pnr,
+                      action: "mark-all-paid",
+                      pnrs: allCustomerActiveUnpaid.map((r) => r.pnr),
+                      paymentStatus: bulkPayMethod,
+                    })
+                  }
+                >
+                  Segna tutti i tour come pagati ({allCustomerActiveUnpaid.length})
+                </button>
+              </div>
+            )}
+          </section>
+        );
+      })()}
       {actionModal && (
         <div
           className="booking-action-modal"
