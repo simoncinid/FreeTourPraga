@@ -244,7 +244,7 @@ export function BookingConfirmation({
                       >
                         {confirming
                           ? "Conferma in corso…"
-                          : "Conferma il/i tour e richiedi appuntamento in ufficio"}
+                          : "Conferma il/i tour e richiedi appuntamento in ufficio per il saldo."}
                       </button>
                       <p className="text-sm">
                         Per pagare in ufficio, scrivici su WhatsApp almeno 24 ore

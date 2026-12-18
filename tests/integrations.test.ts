@@ -207,7 +207,7 @@ test("WhatsApp receipt email contains confirmation links to confirm and choose p
   assert.match(email.text!, /https?:\/\/[^\s]+\/prenotazione\/confermata\?proof=[^&\s]+&confirm=link/);
   assert.match(email.text!, /https?:\/\/[^\s]+\/prenotazione\/confermata\?proof=[^&\s]+&confirm=office/);
   assert.match(email.html!, /Conferma il\/i tour e richiedi link di pagamento su WhatsApp/);
-  assert.match(email.html!, /Conferma il\/i tour e richiedi appuntamento in ufficio/);
+  assert.match(email.html!, /Conferma il\/i tour e richiedi appuntamento in ufficio per il saldo\./);
 });
 test("checkout rejects stripe payment method", () => {
   assert.throws(() =>

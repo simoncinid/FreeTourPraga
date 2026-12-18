@@ -417,7 +417,7 @@ test("mixed checkout acknowledges all items and only expires held seats awaiting
     const expectedTotal = ["29 EUR", "0 EUR"][index];
     assert.ok(uwtJobs[0].text!.includes(`\nTotal a pagar: ${expectedTotal}\n`));
     assert.ok(uwtJobs[0].html!.includes(`<p>Total a pagar: ${expectedTotal}</p>`));
-    assert.match(uwtJobs[0].text!, /\n\nAfiliado: \[wp_affiliates\]\n\nMensaje:\n/);
+    assert.match(uwtJobs[0].text!, /\n\nAfiliado: \[wp_affiliates\]\n\nPacchetto: Si\n\nMensaje:\n/);
     const internalJobs = afterConfirm.jobs.filter((job) => job.key.startsWith(`email-internal:${pnr}:Confermata:`));
     assert.equal(internalJobs.length, 1);
   }

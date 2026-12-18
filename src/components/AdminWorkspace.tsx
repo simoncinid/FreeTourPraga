@@ -2466,10 +2466,12 @@ function CustomerBookingRowEditor({
   entry,
   busy,
   save,
+  onOpenFull,
 }: {
   entry: CustomerBooking;
   busy: boolean;
   save: (b: unknown) => Promise<unknown>;
+  onOpenFull: (pnr: string) => void;
 }) {
   const r = entry.booking;
   const [status, setStatus] = useState(bookingState(r.status));
@@ -2512,9 +2514,13 @@ function CustomerBookingRowEditor({
             >
               Ripristina prenotazione
             </button>
-            <Link href={`/admin/prenotazioni/${r.pnr}`} className="button-secondary">
+            <button
+              type="button"
+              className="button-secondary"
+              onClick={() => onOpenFull(r.pnr)}
+            >
               Apri scheda completa
-            </Link>
+            </button>
           </div>
         ) : (
           <>
@@ -2622,9 +2628,13 @@ function CustomerBookingRowEditor({
               >
                 Salva modifiche
               </button>
-              <Link href={`/admin/prenotazioni/${r.pnr}`} className="button-secondary">
+              <button
+                type="button"
+                className="button-secondary"
+                onClick={() => onOpenFull(r.pnr)}
+              >
                 Apri scheda completa
-              </Link>
+              </button>
             </div>
           </>
         )}
@@ -2659,6 +2669,12 @@ function BookingDetail({
   }[];
   save: (b: unknown) => Promise<unknown>;
 }) {
+  const router = useRouter();
+  const editorRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    editorRef.current?.scrollTo({ top: 0 });
+    window.scrollTo({ top: 0 });
+  }, [b.pnr]);
   const [editCustomer, setEditCustomer] = useState(false);
   const [notes, setNotes] = useState(b.notes);
   const [notesHtml, setNotesHtml] = useState(b.notesHtml);
@@ -2781,7 +2797,7 @@ function BookingDetail({
     </div>
   );
   return (
-    <div className="booking-editor">
+    <div ref={editorRef} className="booking-editor">
       <Link
         href="/admin/prenotazioni"
         className="underline booking-back-desktop"
@@ -3147,12 +3163,20 @@ function BookingDetail({
             .map((e) => e.booking)
             .filter((r) => r.status !== "cancelled" && r.totalCents > 0 && !["paid", "paid_office", "paid_link"].includes(r.paymentStatus)),
         ];
-        const sortedHistory = [...customerBookings].sort((a, c) =>
-          c.startsAt.localeCompare(a.startsAt),
-        );
+        const futureHistory = customerBookings
+          .filter((entry) => Date.parse(entry.startsAt) >= now)
+          .sort((a, c) => a.startsAt.localeCompare(c.startsAt));
+        const pastHistory = customerBookings
+          .filter((entry) => Date.parse(entry.startsAt) < now)
+          .sort((a, c) => c.startsAt.localeCompare(a.startsAt));
+        const openFull = (pnr: string) => {
+          router.push(`/admin/prenotazioni/${encodeURIComponent(pnr)}`);
+          editorRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+          window.scrollTo({ top: 0, behavior: "smooth" });
+        };
         return (
           <section
-            className="card grid gap-4 p-6"
+            className="card grid gap-5 p-6"
             style={{ gridColumn: "1 / -1" }}
             aria-label={`Storico prenotazioni di ${b.name}`}
           >
@@ -3161,22 +3185,35 @@ function BookingDetail({
                 Storico prenotazioni di {b.name} ({customerBookings.length})
               </h2>
             </div>
-            {sortedHistory.length ? (
-              <div className="grid gap-3">
-                {sortedHistory.map((entry) => (
-                  <CustomerBookingRowEditor
-                    key={entry.pnr}
-                    entry={entry}
-                    busy={busy}
-                    save={save}
-                  />
-                ))}
+            {(
+              [
+                ["Future", futureHistory],
+                ["Passate", pastHistory],
+              ] as const
+            ).map(([groupLabel, rows]) => (
+              <div key={groupLabel} className="grid gap-2.5">
+                <h3 className="text-sm font-bold uppercase tracking-wide text-slate-500">
+                  {groupLabel} ({rows.length})
+                </h3>
+                {rows.length ? (
+                  <div className="grid gap-3">
+                    {rows.map((entry) => (
+                      <CustomerBookingRowEditor
+                        key={entry.pnr}
+                        entry={entry}
+                        busy={busy}
+                        save={save}
+                        onOpenFull={openFull}
+                      />
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-sm text-slate-500">
+                    Nessuna prenotazione {groupLabel.toLowerCase()}.
+                  </p>
+                )}
               </div>
-            ) : (
-              <p className="text-sm text-slate-600">
-                Nessun’altra prenotazione registrata per questo cliente.
-              </p>
-            )}
+            ))}
             {allCustomerActiveUnpaid.length > 0 && (
               <div className="flex flex-wrap items-end justify-between gap-3 border-t border-slate-200 pt-4">
                 <label className="grid gap-1 text-sm">

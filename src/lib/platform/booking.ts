@@ -255,6 +255,7 @@ export function notification(
       ? `${affiliate.name} (${affiliate.code}${affiliate.wpId != null ? ` / wp#${affiliate.wpId}` : ""})`
       : b.affiliateCode || "—",
     afiliado,
+    paquete: order && order.pnrs.length >= 2 ? "Si" : "No",
     email: b.email,
     telefono: b.phone,
     note: [b.notes, b.minimumContributionCents ? minimumContributionNote(b.minimumContributionCents) : ""].filter(Boolean).join(" · "),
@@ -494,7 +495,11 @@ export function notification(
 }
 export function renderUwtBookingEmail(template: EmailTemplates["admin"], vars: Record<string, string>) {
   const [fields, footer] = template.text.split("\n--\n");
-  const values = { ...vars, afiliado: vars.afiliado || "[wp_affiliates]" };
+  const values = {
+    ...vars,
+    afiliado: vars.afiliado || "[wp_affiliates]",
+    paquete: vars.paquete || "No",
+  };
   const htmlValues = Object.fromEntries(
     Object.entries(values).map(([key, value]) => [key, escapeHtml(value)]),
   );
@@ -749,14 +754,14 @@ function sendOrderReceivedEmail(
   const actionsText = hasPaid
     ? [
         `1) Conferma il/i tour e richiedi link di pagamento su WhatsApp: ${linkUrl}`,
-        `2) Conferma il/i tour e richiedi appuntamento in ufficio: ${officeUrl}`,
+        `2) Conferma il/i tour e richiedi appuntamento in ufficio per il saldo.: ${officeUrl}`,
       ].join("\n")
     : `Conferma il tuo Free Tour: ${freeUrl}`;
 
   const actionsHtml = hasPaid
     ? `<div style="margin:20px 0">
         <p style="margin:0 0 10px"><a href="${escapeHtml(linkUrl)}" style="display:inline-block;padding:12px 18px;background:#e64a19;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:bold">Conferma il/i tour e richiedi link di pagamento su WhatsApp</a></p>
-        <p style="margin:0"><a href="${escapeHtml(officeUrl)}" style="display:inline-block;padding:12px 18px;background:#071a35;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:bold">Conferma il/i tour e richiedi appuntamento in ufficio</a></p>
+        <p style="margin:0"><a href="${escapeHtml(officeUrl)}" style="display:inline-block;padding:12px 18px;background:#071a35;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:bold">Conferma il/i tour e richiedi appuntamento in ufficio per il saldo.</a></p>
       </div>`
     : `<div style="margin:20px 0">
         <p style="margin:0"><a href="${escapeHtml(freeUrl)}" style="display:inline-block;padding:12px 22px;background:#e64a19;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:bold">Conferma</a></p>

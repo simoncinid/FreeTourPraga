@@ -31,6 +31,7 @@ describe("UWT / CF7 admin email contract", () => {
       ninos: "1",
       totalPagar: "800 CZK",
       afiliado: "2",
+      paquete: "No",
       note: "",
     });
     const fields = [
@@ -45,6 +46,7 @@ describe("UWT / CF7 admin email contract", () => {
       "Total a pagar: 800 CZK",
       "Idioma del Tour: italiano",
       "Afiliado: 2",
+      "Pacchetto: No",
       "Mensaje:",
     ];
     assert.equal(text, [

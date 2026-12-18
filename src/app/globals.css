@@ -6022,13 +6022,16 @@ button.admin-modal-close:hover {
   .admin-compact .booking-editor {
     height: 100%;
     min-height: 0;
-    grid-template-rows: auto minmax(0, 1fr);
+    overflow: auto;
+    scrollbar-width: thin;
+    grid-template-rows: auto auto auto;
+    align-content: start;
+    padding-bottom: 24px;
   }
   .booking-record,
   .booking-side {
-    max-height: 100%;
-    overflow: auto;
-    scrollbar-width: thin;
+    max-height: none;
+    overflow: visible;
   }
   .booking-summary {
     gap: 5px;
